@@ -89,12 +89,19 @@ def synthesize_reply(text: str, language_code: str = "hi-IN") -> dict:
     }
 
 
-def run_agent_turn(user_text: str, language_code: str = "hi-IN", max_steps: int = 4) -> dict:
-    """Sarvam 105B tool-calling loop + Bulbul v4 spoken reply."""
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_text},
-    ]
+def run_agent_turn(
+    user_text: str,
+    language_code: str = "hi-IN",
+    history: list[dict] | None = None,
+    max_steps: int = 4,
+) -> dict:
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if history:
+        # Keep last 8 turns only to stay fast and cheap
+        for h in history[-8:]:
+            if h.get("role") in ("user", "assistant") and h.get("content"):
+                messages.append({"role": h["role"], "content": str(h["content"])})
+    messages.append({"role": "user", "content": user_text})
     matched_trains = []
 
     t_llm = time.perf_counter()
