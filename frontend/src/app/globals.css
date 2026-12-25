@@ -24,3 +24,59 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(75%);
+}
+
+@keyframes railPulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.rail-live-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+
+.rail-live-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #10b981;
+  animation: railPulse 1.6s ease-out infinite;
+}
+
+.rail-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  background: #34d399;
+  border: 2px solid #022c22;
+}
+.rail-map-label {
+  background: rgba(9, 13, 16, 0.9) !important;
+  border: 1px solid rgba(52, 211, 153, 0.35) !important;
+  color: #ecfdf5 !important;
+  font-family: ui-monospace, monospace;
+  font-size: 10px !important;
+  font-weight: 600;
+  padding: 2px 6px !important;
+  border-radius: 6px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+}
+.rail-map-label::before {
+  display: none !important;
+}
