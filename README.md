@@ -1,581 +1,567 @@
-# RailVaani
+# RailVaani — Voice-First Indian Railways Assistant & Explore Bharat Companion
 
-**A zero-UI, multilingual Indian-language voice agent for Indian Railways — combining real-time RailRadar GPS tracking, an indexed 416,637-stop schedule database, and a dark-mode RailRadar route workspace.**
+> **"Arey meri train kahan pahunchi?"** — Ask in any of 11 Indian languages. Get grounded schedules, live GPS delays, ticket fares, interactive dark-mode route maps, and curated rail-travel discovery spoken straight back to you.
 
-Speak naturally in Hindi, Hinglish, Tamil, English, or any supported Indian language (*"12964 मेवाड़ एक्सप्रेस अभी कहाँ है और कितनी लेट है?"* or *"Hello मुझे Delhi से Mumbai जाना है।"*). No English-only dropdowns, no cryptic station codes, and zero hallucinated train schedules. RailVaani routes every request through **Sarvam AI** (`Saaras v4` + `Sarvam 105B` + `Bulbul v4`), executes deterministic SQL or live **RailRadar API** tool calls, plots the train's path on a glowing **OpenStreetMap + Leaflet** map, and speaks the answer back in natural Indian prosody.
+[Live App](https://www.google.com/search?q=https%3A%2F%2Frailvaani.vercel.app)
+[Backend API](https://www.google.com/search?q=https%3A%2F%2Frailvaani.onrender.com%2Fhealth)
+[GitHub Repo](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fprince29-dev%2FRailvaani)
+[](https://www.sarvam.ai/year-end-hackathon)
+[](https://www.sarvam.ai/year-end-hackathon)
+[](#multilingual-support-11-indian-languages)
 
-Built solo by **Prince Singh Rao** (`prince29-dev`) for the **Sarvam AI Year-End Hackathon 2026** *(Track: Stop Procrastinating)*.
+---
+
+## Quick Links
+
+- **Live Web App:** https://railvaani.vercel.app
+- **Live API Health Check:** https://railvaani.onrender.com/health
+- **Zero-Credit Explore Endpoint:** https://railvaani.onrender.com/api/explore?origin=Udaipur
+- **Public GitHub Repository:** https://github.com/prince29-dev/Railvaani
+- **Demo Video (YouTube):** *Paste your full YouTube demo URL here (uploaded on Dec 26, 2026)*
+- **Builder:** Prince Singh Rao (`prince29-dev`) · Solo Team: `prince` · Discord: `princex2923`
 
 ---
 
 ## Table of Contents
 
-1. [Overview & Motivation](#overview--motivation)
-2. [Problem Statement](#problem-statement)
-3. [Vision & Goal](#vision--goal)
-4. [Three Engineering Rules](#three-engineering-rules)
-5. [Core Features](#core-features)
-6. [System Architecture](#system-architecture)
-7. [Request Lifecycle (End-to-End Flow)](#request-lifecycle-end-to-end-flow)
-8. [Sarvam AI Integration](#sarvam-ai-integration)
-9. [RailRadar Live API Integration](#railradar-live-api-integration)
-10. [Database Schema & Performance](#database-schema--performance)
-11. [Tool-Calling Reference](#tool-calling-reference)
-12. [Backend REST API Reference](#backend-rest-api-reference)
-13. [Verified Real Runs & Measured Latency](#verified-real-runs--measured-latency)
-14. [Supported Indian Languages](#supported-indian-languages)
-15. [Frontend UI & Map Engineering](#frontend-ui--map-engineering)
-16. [Memory Design (Short-Term & Long-Term)](#memory-design-short-term--long-term)
-17. [Repository Structure](#repository-structure)
-18. [Prerequisites & Local Setup](#prerequisites--local-setup)
-19. [Environment Variables Reference](#environment-variables-reference)
-20. [Testing & Verification Commands](#testing--verification-commands)
-21. [Deployment Guide (Render + Vercel)](#deployment-guide-render--vercel)
-22. [Credit, Quota & Rate-Limit Guardrails](#credit-quota--rate-limit-guardrails)
-23. [Privacy & Security Notes](#privacy--security-notes)
-24. [Honest Limitations](#honest-limitations)
-25. [Troubleshooting](#troubleshooting)
-26. [Hackathon Sprint Progress](#hackathon-sprint-progress)
-27. [Planned Next Iterations](#planned-next-iterations)
-28. [Credits & Data Sources](#credits--data-sources)
+1. [Why RailVaani Exists](#why-railvaani-exists)
+2. [Key Features](#key-features)
+3. [Sarvam AI Ecosystem Integration (6 Products)](#sarvam-ai-ecosystem-integration-6-products)
+4. [System Architecture](#system-architecture)
+5. [Real Verified Performance & Outputs](#real-verified-performance--outputs)
+6. [Explore India Rail Discovery Mode](#explore-india-rail-discovery-mode)
+7. [Multilingual Support (11 Indian Languages)](#multilingual-support-11-indian-languages)
+8. [Database Schema & Grounding Guarantee](#database-schema--grounding-guarantee)
+9. [Backend API Reference](#backend-api-reference)
+10. [The 6 Deterministic Agent Tools](#the-6-deterministic-agent-tools)
+11. [Frontend UI & Dark Emerald Map Engineering](#frontend-ui--dark-emerald-map-engineering)
+12. [Project Directory Structure](#project-directory-structure)
+13. [Local Setup Guide (Windows PowerShell + macOS/Linux)](#local-setup-guide)
+14. [Environment Variables Reference](#environment-variables-reference)
+15. [Production Deployment (Render + Vercel)](#production-deployment-render--vercel)
+16. [Engineering Challenges, Fixes & Lessons Learned](#engineering-challenges-fixes--lessons-learned)
+17. [Honest Limitations & Credit Guardrails](#honest-limitations--credit-guardrails)
+18. [Future Roadmap](#future-roadmap)
+19. [Data Sources, Attribution & License](#data-sources-attribution--license)
 
 ---
 
-## Overview & Motivation
+## Why RailVaani Exists
 
-Indian Railways moves tens of millions of passengers every day across thousands of stations, yet planning a simple train journey online still feels built for English-first power users. Passengers have to navigate dense dropdown menus, know terminal codes (`NDLS` vs `NZM` vs `DEE` vs `ANVT`), compare overnight arrival days, and jump between multiple apps to check live delays or fares.
+Millions of Indians check train schedules, routes, fares, and live delays every single day. Yet most railway apps and portals are built around dense English-only forms, tiny station-code dropdowns, Captchas, and cluttered ads.
 
-At the same time, general-purpose AI chatbots cannot be trusted with railway planning. Without grounded tools, language models routinely invent train numbers, mix up departure times, confuse weekdays across years, or fail silently on Hinglish code-mixed speech.
+For parents, elders, daily commuters, and travelers in tier-3 towns and villages, simply finding out *"meri train kahan pahunchi?"* or *"kal raat ko Delhi ke liye kaunsi train hai?"* turns into unnecessary friction.
 
-**RailVaani** bridges that gap by pairing a **voice-first Indian-language AI agent** with a **deterministic SQL schedule engine**, **live RailRadar GPS tracking**, and a **clean dark-mode route visualization workspace**.
+**RailVaani** turns that multi-screen lookup into a natural conversation in your own language—while keeping **100% deterministic grounding**:
 
----
+> **Core Design Rule:** *Models understand language and decide which tool to call. Models NEVER guess train numbers, timings, stops, fares, or live GPS delays.*
 
-## Problem Statement
-
-Everyday Indian railway commuters — especially non-English speakers, elders, students, and Tier-2/3 travelers — face four recurring friction points:
-
-1. **Language barrier:** Major booking portals assume fluency in English forms and menus.
-2. **Station-code burden:** Searching *"Delhi"* or *"Mumbai"* requires knowing which terminal serves a given train (`UDZ` → `NZM` for Mewar Express, `UDZ` → `DEE` for Chetak Express).
-3. **Fragmented information:** Static schedules, route maps, ordered intermediate halts, live delays, and fares usually live across separate views.
-4. **LLM hallucinations:** Plain chat wrappers fabricate train numbers, arrival times, and running statuses instead of querying verified sources.
+Every single fact RailVaani speaks aloud comes from either:
+- The indexed local **SQLite schedule database** (`railvaani.db` — 8,990 stations, 5,208 trains, 416,637 stops),
+- The live **RailRadar API** (real-time GPS running status & class-wise fares, cached for 60 seconds), or
+- The verified **Explore India** curated dataset (`explore_india.json` — 22 train-connected destinations, every single station code verified directly against `railvaani.db`).
 
 ---
 
-## Vision & Goal
+## Key Features
 
-- **Vision:** Make everyday railway planning in India as effortless as asking a knowledgeable station helpdesk in your own language — by voice or text — with immediate visual verification on a map.
-- **Goal:** Ship a fast, reliable, deployed full-stack voice agent where:
-  - Zero train numbers, timings, or live statuses are ever guessed by the LLM.
-  - Users never need to pick a language dropdown before speaking.
-  - Every turn reports exact per-stage latency (`ASR ms`, `LLM ms`, `TTS ms`, `Total ms`).
-  - Both static schedules and live GPS telemetry live inside one unified, low-latency workspace.
-
----
-
-## Three Engineering Rules
-
-1. **Models never guess schedules or delays.**
-   Every train number, departure, arrival, running day, halt, live location, and delay is retrieved deterministically from either the local SQLite database (`railvaani.db`) or the live RailRadar REST API via explicit tool calls — never from LLM memory.
-2. **Zero language dropdown required.**
-   `Saaras v4` automatically detects the caller's spoken language and transcribes code-mixed speech (e.g., Hinglish) in a single pass with `mode="codemix"`.
-3. **Every millisecond is measured.**
-   Backend timers wrap each stage using `time.perf_counter()` and return `asr_ms`, `llm_ms`, `tts_ms`, and `total_ms` on every assistant turn so real-world voice performance stays transparent and auditable.
+- **Voice-First Multilingual Queries (`POST /api/voice-turn`):** Hold/click mic, speak naturally in Hinglish or any of 11 Indian languages, get an instant grounded reply **spoken back in 24 kHz WAV audio**.
+- **Text & Multi-Turn Chat (`POST /api/chat-turn`):** Ask follow-ups naturally (*"is train ka kiraya kitna hoga?"*, *"beech ke stops dikhao"*) with conversation history (`history[-8:]`) and dynamic current-date injection.
+- **Live GPS Train Running Status:** Fetches real-time station position, delay in minutes, previous/next halt, speed stats, and coach composition via **RailRadar API** with 60-second in-memory caching.
+- **Interactive Dark Emerald Leaflet Route Map:** Free OpenStreetMap tiles styled with a custom dark CSS filter, double-layer neon emerald route polyline, sparse permanent station labels, India bounding-box filtering (`6 ≤ lat ≤ 38`, `68 ≤ lon ≤ 98`), and pulsing live radar beacon.
+- **Ordered Stop Timeline:** Deduplicated, properly ordered station-by-station itinerary sorted by `CAST(journey_day AS INTEGER) ASC, CAST(sequence AS INTEGER) ASC`.
+- **Explore India Rail Discovery:** Ask for **top 10 iconic destinations**, **hidden gems**, **month-wise best cities**, or **"main Udaipur se kahan-kahan ja sakta hoon?"** — directly cross-checked against real trains in `railvaani.db`.
+- **Zero-Credit REST Discovery Endpoint (`GET /api/explore`):** Direct SQLite/JSON exploration without consuming Sarvam LLM credits.
+- **1-Click Starter Prompts:** Instant onboarding cards on the landing screen so judges and first-time visitors can test immediately without typing.
+- **Persistent Chat & Voice Replay:** Client-side `localStorage` session persistence and one-click `Play voice` replay buttons on assistant replies.
+- **Strict Out-of-Scope Guardrails:** Politely declines non-rail queries (weather, coding, cricket) instead of hallucinating or wasting tokens.
 
 ---
 
-## Core Features
+## Sarvam AI Ecosystem Integration (6 Products)
 
-### 1. Real-Time Hybrid Rail Engine
-- **Fast local schedule DB (`backend/data/railvaani.db`, 31.86 MB):** Built from ~100 MB of open Indian Railways JSON into an indexed SQLite database holding **8,990 stations**, **5,208 trains**, and **416,637 ordered stops**.
-- **Live RailRadar GPS enrichment:** Fetches real-time running status, current station, previous/next halt, delay in minutes, average speed, coach composition, and ticket fare data from `https://api.railradar.in`.
-- **Smart 60-second in-memory cache:** Protects the free RailRadar quota (500 requests/month, 30 requests/minute) during repeated lookups and live demos.
-- **Multi-terminal city alias resolution:** Saying *"Delhi"* searches `NDLS`, `DEE`, `NZM`, `DLI`, and `ANVT`; saying *"Mumbai"* searches `MMCT`, `BCT`, `BDTS`, `CSMT`, `LTT`, and `DDR`.
+RailVaani is built around Sarvam AI's Indian-language stack from end to end—not as a single tacked-on API call:
 
-### 2. Voice-First Conversational Interface
-- **Browser microphone capture (`MediaRecorder`):** Captures WebM audio directly in the browser and auto-stops at **25 seconds** to stay safely inside Saaras's 30-second synchronous REST limit.
-- **Spoken replies in 24 kHz WAV:** `Bulbul v4` returns base64-encoded audio played directly in-browser via `data:audio/wav;base64,...` — no external blob bucket required.
-- **Instant replay button:** Every assistant reply includes a **Play voice** button so users can re-listen to timings without re-calling the API.
-- **Dynamic date awareness:** Injects today's exact weekday, day, month, and year into the system prompt on every turn so relative dates (*"28 December"*, *"kal"*) resolve accurately instead of defaulting to outdated training years.
-- **Four one-click hero scenarios:**
-  - **12964 Live Status** — Real-time location and delay check in Hindi.
-  - **Udaipur → Delhi** — Overnight trains from `UDZ`.
-  - **Bhopal → Bengaluru** — Multi-day Rajdhani & Superfast options.
-  - **Chennai → Bengaluru** — Native Tamil (`ta-IN`) query demo.
+| Sarvam Product | Role in RailVaani | Exact Implementation / Usage |
+| :--- | :--- | :--- |
+| **Saaras v4** (`saaras:v4`) | Speech-to-Text & Language Detection | Transcribes user audio uploaded to `POST /api/voice-turn` with `language_code="unknown"` auto-detection across Hinglish and Indic languages. |
+| **Sarvam 105B** (`sarvam-105b-conversations`) | Reasoning & 6-Tool Orchestration | Multi-turn dialogue loop with `tools=TOOLS`, `tool_choice="auto"`, dynamic date context, up to 4 tool-calling iterations, and strict anti-hallucination prompting. |
+| **Bulbul v4 Flash** (`bulbul:v4-flash`) | Natural Multilingual Voice Output | Synthesizes spoken replies into base64-encoded 24 kHz WAV audio (`speaker="shubh_enhi_ads"`), returned directly to the frontend audio player. |
+| **Voice Agents** | End-to-End Conversational Loop | Orchestrates the complete `Audio In → Saaras v4 ASR → Sarvam 105B Tool Loop → Bulbul v4 TTS → Audio Out` pipeline with per-stage latency telemetry (`asr_ms`, `llm_ms`, `tts_ms`, `total_ms`). |
+| **Content Studio** | Demo Video Voice-Over Production | Used to generate clean intro and outro voice-overs for the RailVaani YouTube hackathon demo video alongside the live Bulbul v4 response recording. |
+| **Cowork** | Hackathon Planning & Workflow | Used to organize daily Day 1–Day 5 sprint checklists, deployment notes, documentation drafts, and hackathon submission tracking. |
 
-### 3. RailRadar Dark Route Workspace
-- **Zero-key dark OpenStreetMap + Leaflet map:** Uses free OpenStreetMap tiles styled with a dark-mode CSS filter — no Google Maps billing account, domain whitelisting, or watermark issues.
-- **India bounding-box data hygiene:** Drops corrupted `(0.0, 0.0)` "Null Island" coordinates (`6 ≤ lat ≤ 38`, `68 ≤ lon ≤ 98`) before drawing polylines or fitting map bounds.
-- **Double-layer neon polyline:** Renders a wide soft emerald glow underneath a crisp inner route line for clear visual contrast against dark tiles.
-- **Sparse, clean markers with deep links:** Plots start (emerald), midpoint, destination (amber), and evenly spaced intermediate stations; every marker popup includes a free **Open in Google Maps** deep link (`https://www.google.com/maps?q={lat},{lon}`).
-- **Permanent station pill labels:** Displays crisp dark tooltip badges on origin, midpoint, and destination stations.
-- **Pulsing `LIVE` radar beacon:** Animates a glowing radar ring directly on the train's live reported station when RailRadar telemetry is active, accompanied by a compact `LIVE · +delay · Next halt` overlay banner.
-- **Ordered Stop Timeline:** Deduplicates repeated station codes, sorts stops strictly by `(journey_day, sequence)`, renders `START` / `END` badges, and highlights the train's active live halt.
+### Why `sarvam-105b-conversations`?
+- Tuned specifically for low-latency, real-time voice dialogue (32K context window, reasoning overhead off by default).
+- Keeps spoken responses natural and concise (2–5 short sentences without markdown tables or cluttered symbols so Bulbul reads them smoothly).
+- Reliably selects among 6 structured JSON function schemas while respecting grounding constraints.
 
 ---
 
 ## System Architecture
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│  Browser Client (Next.js 15 · React · TypeScript · Tailwind · Leaflet)│
-│                                                                      │
-│  [Left Sidebar]        [Center Voice Chat]       [Right RailRadar]   │
-│  • Brand & New Chat    • Bot & User avatars      • Route header pill │
-│  • 11 Language chips   • Audio playback          • Dark OSM map      │
-│  • Hybrid DB status    • Latency badge (ms)      • Neon polyline     │
-│  • Profile card        • Train result cards      • Pulsing LIVE dot  │
-│                        • 25s Mic + Text bar      • Stop timeline     │
-└────────────────────────────────┬─────────────────────────────────────┘
-                                 │ HTTP (JSON / Multipart WebM + history)
-                                 ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│  FastAPI Backend (backend/main.py)                                   │
-│                                                                      │
-│  Endpoints:                                                          │
-│  • GET  /health                                                      │
-│  • POST /api/chat-turn                                               │
-│  • POST /api/voice-turn                                              │
-│  • GET  /api/train/{train_number}/route                              │
-└────────────────────────────────┬─────────────────────────────────────┘
-                                 │
-                                 ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│  Agent Pipeline (backend/services/agent_pipeline.py)                 │
-│                                                                      │
-│  [1] Saaras v4 (ASR)       ──► transcript + auto lang_code + asr_ms  │
-│  [2] Sarvam 105B (LLM)     ──► MAX_STEPS = 4 tool-calling loop       │
-│        ├── search_trains()          ──► SQLite (railvaani.db)        │
-│        ├── get_train_stops()        ──► SQLite (railvaani.db)        │
-│        ├── get_live_train_status()  ──► RailRadar /live (60s cache)  │
-│        └── get_train_fare()         ──► RailRadar /fare (60s cache)  │
-│  [3] Bulbul v4 (TTS)       ──► 24 kHz base64 WAV + tts_ms            │
-└──────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    U["User (Voice / Text in 11 Languages)"] --> FE["Next.js 15 Frontend (Vercel)"]
+    FE -->|POST /api/voice-turn or /api/chat-turn| BE["FastAPI Backend (Render)"]
+    FE -->|GET /api/train/:no/route| BE
+    FE -->|GET /api/explore| BE
+
+    subgraph SARVAM["Sarvam AI Voice Agent Pipeline"]
+        ASR["Saaras v4 ASR (Auto Lang Detect)"]
+        LLM["Sarvam 105B (6-Tool Calling Loop)"]
+        TTS["Bulbul v4 Flash TTS (24 kHz WAV)"]
+    end
+
+    BE --> ASR --> LLM --> TTS --> BE
+
+    subgraph GROUND["Deterministic Grounding Layer"]
+        DB["SQLite: railvaani.db (8,990 stations, 5,208 trains, 416,637 stops)"]
+        EXP["explore_india.json (22 verified destinations)"]
+        RR["RailRadar API (Live GPS + Fares, 60s Cache)"]
+    end
+
+    LLM --> DB
+    LLM --> EXP
+    LLM --> RR
+
+    BE -->|Reply + Audio + Trains + Live GPS + Explore| FE
+    FE --> MAP["Leaflet + OpenStreetMap Dark Map + StopTimeline"]
 ```
 
----
-
-## Request Lifecycle (End-to-End Flow)
-
-1. **Input capture:** User either speaks into the browser microphone (recorded as `voice.webm`, auto-stopped at 25 seconds) or types / clicks a sample prompt.
-2. **History packaging:** Frontend sends the last 8 conversation turns (`role`, `content`) alongside the message or audio blob.
-3. **Speech-to-text (voice turns only):** FastAPI passes raw audio bytes to `saaras:v4` with `mode="codemix"` and no forced `language_code`, letting Saaras detect the language automatically and measure `asr_ms`.
-4. **System prompt assembly:** Backend injects today's exact date (`%A, %d %B %Y`) and appends the recent history window.
-5. **Tool-calling loop (`MAX_STEPS = 4`):** `sarvam-105b-conversations` inspects the query and emits structured tool calls (`search_trains`, `get_train_stops`, `get_live_train_status`, or `get_train_fare`).
-6. **Deterministic execution:** Python runs the requested SQLite query or cached RailRadar HTTP call and feeds compact JSON back to the model with `role="tool"`.
-7. **Grounded response generation:** Model writes a short, spoken-friendly reply (2–3 concise sentences) in the user's language using only retrieved facts.
-8. **Speech synthesis:** `bulbul:v4-flash` converts the reply into 24 kHz WAV base64 audio and records `tts_ms`.
-9. **Client rendering & map sync:** Frontend appends the message, renders clickable train cards (`★ Best Choice` highlighted on the top card), plays the audio, shows the latency badge, and automatically fetches `/api/train/{number}/route` to draw the glowing route and live pulsing marker on the right-hand RailRadar panel.
+### Request Lifecycle (Voice Turn)
+1. Browser records audio clip via Web Audio / `MediaRecorder` and sends multipart form data (`audio`, `language_code`, `history`) to `POST /api/voice-turn`.
+2. FastAPI forwards audio bytes to **Saaras v4**, capturing `transcript`, `language_code`, and `asr_ms`.
+3. **Sarvam 105B** receives the system prompt (with live IST date), last 8 history turns (`history[-8:]`), and the 6 tool definitions.
+4. Up to 4 tool-calling turns execute deterministically against SQLite, `explore_india.json`, or RailRadar API.
+5. **Bulbul v4 Flash** converts the grounded natural-language reply into 24 kHz base64 WAV audio.
+6. Backend returns a unified JSON payload containing `transcript`, `user_text`, `user_transcript`, `language_code`, `reply_text`, `audio_base64`, `trains`, `live_status`, `explore_results`, `tool_calls`, and `timings`.
+7. Frontend renders the chat bubble, plays the voice reply, displays color-coded train cards (`★ Best Choice`), and updates the **Leaflet RouteMap** + **StopTimeline** on card click.
 
 ---
 
-## Sarvam AI Integration
+## Real Verified Performance & Outputs
 
-Every AI stage in RailVaani uses Sarvam AI directly through the official `sarvamai` Python SDK (`>=0.1.50`) — no heavy wrapper frameworks hiding the control flow.
+Every figure below is taken from **actual verified runs** on RailVaani (no synthetic benchmarks):
 
-| Product | Model ID | File | Purpose |
+### End-to-End Voice & Text Latency Runs
+| Scenario | Detected Lang | ASR | LLM | TTS | Total | Grounded Tool Result |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| Text Hinglish: *"Udaipur se Delhi jaane ke liye raat ki kaunsi train hai?"* | `hi-IN` | — | 1159.7 ms | 1891.0 ms | 3050.7 ms | `12982` Chetak Exp (`17:20→05:10`), `12964` Mewar Exp (`18:15→06:30`) |
+| Voice Hinglish: *"Hello मुझे Delhi से Mumbai जाना है।"* | `hi-IN` (auto) | 1016.4 ms | 1348.7 ms | 1783.8 ms | 4148.9 ms | `12952` Rajdhani, `12172`, `12138`, `12904`, `12215`, `19024`, `12910` |
+| Voice Follow-up: *"मुझे 28 December को दिल्ली जाना है।"* | `hi-IN` | 818.4 ms | 337.0 ms | 2205.1 ms | 3360.5 ms | Multi-turn context preserved |
+| Voice Guardrail: *"28 December को मौसम कैसा है?"* | `hi-IN` | 709.7 ms | 244.5 ms | 1063.6 ms | 2017.8 ms | Correctly declined out-of-scope weather query |
+| Voice Live Check (`12964`, Bhopal→Delhi live production video) | `hi-IN` | Live | Live | Live | Live | `12192`, `12711`, `12269`, `12285`, `12437`, `12433`, `12441`, `12611` + map |
+
+### Verified Live RailRadar API Output (`12964` Mewar Express)
+- **Timestamp:** `2026-12-25T19:42:34+05:30` (`lang=hi`)
+- **Tracking Mode:** `real-time` (`isLive: true`, `status: "running"`)
+- **Location:** Departed `BSJ` (भोपालसागर) · Previous Halt: `MVJ` (मावली जंक्शन) · Next Halt: `KIN` (कपासन)
+- **Delay:** `8` minutes · **Distance:** `741.4 km` · **Duration:** `740 min` · **Avg/Max Speed:** `60.1 / 103.2 km/h`
+- **Coach Position:** `ENG-SLRD-GEN-GEN-S1-S2-S3-S4-S5-S6-M2-M1-B5-B4-B3-B2-B1-A2-A1-H1-GEN-GEN-LPR`
+
+### Verified Day 2 Explore India Output (`GET /api/explore?origin=Udaipur`)
+| Destination | Station Code | Tier | Direct Trains | Sample Train |
+| :--- | :--- | :--- | ---: | :--- |
+| **Chittorgarh** | `COR` | `hidden_gem` | 9 | `12316 - Ananya Express` |
+| **Jaipur** | `JP` | `top_10` | 2 | `12316 - Ananya Express` |
+| **Bundi** | `BUDI` | `hidden_gem` | 1 | `12964 - Mewar Express` |
+| **Agra** | `AGC` | `top_10` | 1 | `12966 - Udaipur Gwalior Express` |
+
+### Verified SQLite Database Scale
+- **Stations:** `8,990`
+- **Trains:** `5,208`
+- **Stops:** `416,637`
+- **Database File Size:** `31.86 MB` (`backend/data/railvaani.db`, tracked in Git and deployed on Render)
+
+---
+
+## Explore India Rail Discovery Mode
+
+Added on **Day 2**, RailVaani goes beyond point-to-point schedule lookups to become an **Explore Bharat by Rail** companion:
+
+- **Curated Dataset:** `backend/data/explore_india.json` contains **22 hand-verified destinations** (`10` iconic `top_10` + `12` offbeat `hidden_gem`), every single `nearest_station_code` validated directly against `railvaani.db` (`Total: 22, Missing: []`).
+- **Month-Wise Planning:** Filter by month (`1`–`12`) for weather-matched trips (e.g., `month=12` returns winter-prime destinations like Udaipur, Jaipur, Jaisalmer, Hampi, Badami, Rameswaram, Gokarna, and Goa).
+- **Direct Reachability Self-Join:** `get_reachable_places(origin)` performs a SQLite self-join on `stops` ensuring destination `b` occurs **strictly after** origin `a` on the same train number (never suggesting backward trains!).
+
+| Tier | Destinations Included (Station Codes Verified in `railvaani.db`) |
+| :--- | :--- |
+| **Top 10 Iconic** | Udaipur (`UDZ`), Jaipur (`JP`), Agra (`AGC`), Varanasi (`BSB`), Goa / Madgaon (`MAO`), Kochi (`ERS`), Darjeeling / NJP (`NJP`), Shimla / Kalka (`KLK`), Haridwar & Rishikesh (`HW`), Amritsar (`ASR`) |
+| **Hidden Gems & Scenic** | Hampi (`HPT`), Jaisalmer (`JSM`), Gokarna (`GOK`), Araku Valley / Visakhapatnam (`VSKP`), Pachmarhi / Pipariya (`PPI`), Khajuraho (`KURJ`), Orchha / Jhansi (`JHS`), Bundi (`BUDI`), Badami (`BDM`), Rameswaram (`RMM`), Munnar / Aluva (`AWY`), Chittorgarh (`COR`) |
+
+---
+
+## Multilingual Support (11 Indian Languages)
+
+All 11 BCP-47 languages supported by Sarvam's speech and TTS stack are available directly in the RailVaani sidebar:
+
+| Language | Native Label | Code | RailRadar `lang` |
 | :--- | :--- | :--- | :--- |
-| **Saaras** | `saaras:v4` | `backend/services/agent_pipeline.py` | Auto language detection & Hinglish/Indic speech-to-text (`mode="codemix"`) |
-| **Sarvam 105B** | `sarvam-105b-conversations` | `backend/services/agent_pipeline.py` | Low-latency dialogue, intent extraction, 4-tool routing & grounded replies |
-| **Bulbul** | `bulbul:v4-flash` | `backend/services/agent_pipeline.py` | Expressive 24 kHz Indian-language text-to-speech (`speaker="shubh_enhi_ads"`) |
-
-### Why `sarvam-105b-conversations`?
-Voice agents feel broken when reasoning latency drags out. `sarvam-105b-conversations` disables heavy chain-of-thought overhead by default and is tuned specifically for real-time tool calling and concise spoken turns, keeping observed LLM latency between **244 ms and 1,349 ms** across tested queries.
-
-### Why `saaras:v4` with `mode="codemix"`?
-Indian commuters rarely speak pure textbook Hindi or pure English. Phrases like *"Hello मुझे Delhi से Mumbai जाना है।"* or *"12964 मेवाड़ एक्सप्रेस कितनी late है?"* preserve both scripts cleanly in `codemix` mode, giving both the LLM and TTS natural inputs.
-
----
-
-## RailRadar Live API Integration
-
-Live tracking and fare lookup are isolated inside `backend/services/railradar_client.py`:
-
-- **Base URL:** `https://api.railradar.in`
-- **Authentication:** `Authorization: Bearer <RAILRADAR_API_KEY>` (read strictly from `backend/.env` on the server; never exposed to the browser)
-- **Active endpoints:**
-  - `GET /v1/trains/{number}/live?haltsOnly=true&includeCoordinates=true&lang={lang}`
-  - `GET /v1/trains/{number}/fare`
-- **Supported `lang` codes passed to RailRadar:** `en`, `hi`, `mr`, `gu`, `bn`, `ta`, `te`, `kn`, `ml`, `pa`
-- **Response summarization:** `_live_status_tool()` extracts only high-signal fields (`trainNumber`, `trainName`, `status`, `isLive`, `trackingMode`, `lastUpdatedAt`, `delayMinutes`, `currentStation`, `currentStationCode`, `currentStatus`, `previousHalt`, `nextHalt`, `nextHaltCode`, `distanceKm`, `avgSpeedKmh`, `coachPosition`) so large stop payloads never inflate LLM latency or token usage.
-- **Error mapping:** Cleanly handles HTTP `404` (live data unavailable), `422` (train not running on requested date), `429` (rate limit reached), and network timeouts.
+| Hindi | हिन्दी | `hi-IN` | `hi` |
+| English | English | `en-IN` | `en` |
+| Bengali | বাংলা | `bn-IN` | `bn` |
+| Tamil | தமிழ் | `ta-IN` | `ta` |
+| Telugu | తెలుగు | `te-IN` | `te` |
+| Marathi | मराठी | `mr-IN` | `mr` |
+| Gujarati | ગુજરાતી | `gu-IN` | `gu` |
+| Kannada | ಕನ್ನಡ | `kn-IN` | `kn` |
+| Malayalam | മലയാളം | `ml-IN` | `ml` |
+| Punjabi | ਪੰਜਾਬੀ | `pa-IN` | `pa` |
+| Odia | ଓଡ଼ିଆ | `od-IN` | `en` *(fallback)* |
 
 ---
 
-## Database Schema & Performance
+## Database Schema & Grounding Guarantee
 
-`backend/scripts/build_db.py` converts raw `stations.json` and `trains.json` into `backend/data/railvaani.db` (**31.86 MB**, built using `executemany` inside a single transaction).
+Verified live via `PRAGMA table_info(...)` on `backend/data/railvaani.db`:
 
-| Table | Row Count | Columns |
-| :--- | ---: | :--- |
-| `stations` | **8,990** | `code (PK)`, `name`, `state`, `zone`, `lat`, `lon` |
-| `trains` | **5,208** | `train_number (PK)`, `train_name`, `type`, `source_code`, `dest_code`, `distance_km`, `running_days` |
-| `stops` | **416,637** | `id (PK)`, `train_number`, `sequence`, `station_code`, `station_name`, `arrival_time`, `departure_time`, `journey_day`, `distance` |
-
-### Indexes
 ```sql
-CREATE INDEX idx_stops_station ON stops(station_code);
-CREATE INDEX idx_stops_train ON stops(train_number);
-CREATE INDEX idx_stations_name ON stations(name);
+-- 8,990 stations
+stations (
+    code, name, state, zone, lat, lon
+)
+
+-- 5,208 trains
+trains (
+    train_number, train_name, type, source_code, dest_code, distance_km, running_days
+)
+
+-- 416,637 ordered halts
+stops (
+    id, train_number, sequence, station_code, station_name,
+    arrival_time, departure_time, ..., journey_day, distance
+)
 ```
 
-Without these indexes, self-joining `stops` across 416,637 rows triggers full-table scans. With indexing, `search_trains()` joins `stops s1` and `stops s2` on `s1.train_number = s2.train_number AND s1.sequence < s2.sequence` in milliseconds.
+Indexes built during `backend/scripts/build_db.py`:
+- `stops(station_code)` — fast origin/destination lookups & self-joins
+- `stops(train_number)` — fast route timeline reconstruction
+- `stations(name)` — fast fuzzy city/station resolution alongside `CITY_ALIASES`
 
 ---
 
-## Tool-Calling Reference
+## Backend API Reference
 
-| Tool Name | Backing Source | Required Params | Optional Params | Returns |
-| :--- | :--- | :--- | :--- | :--- |
-| `search_trains` | Local SQLite | `origin`, `destination` | `day` (`MON`..`SUN`), `limit` | Matching trains, codes, departure, arrival, days, distance |
-| `get_train_stops` | Local SQLite | `train_number` | — | Train metadata + full ordered halt list |
-| `get_live_train_status` | RailRadar API (60s cache) | `train_number` | `lang` (`hi`, `en`, etc.) | Live status, delay, current/prev/next halt, speed, coach position |
-| `get_train_fare` | RailRadar API (60s cache) | `train_number` | — | Ticket fare payload from RailRadar |
+| Method | Endpoint | Purpose | Uses Sarvam Credits? |
+| :--- | :--- | :--- | :---: |
+| `GET` | `/health` | Returns `{"status": "ok", "service": "RailVaani API", "db_exists": true}` | No |
+| `POST` | `/api/chat-turn` | Text query → Sarvam 105B tool loop → Bulbul TTS audio | Yes |
+| `POST` | `/api/voice-turn` | Multipart audio → Saaras v4 ASR → 105B loop → Bulbul TTS | Yes |
+| `GET` | `/api/explore` | Filter destinations by `month`, `tier`, `tag`, `origin`, `limit` | No |
+| `GET` | `/api/train/{train_number}/route` | Ordered, deduplicated stops + coordinates for Leaflet map | No |
 
----
+### Flexible Request Schema (Zero-422 Frontend Compatibility)
+- `POST /api/chat-turn` accepts either `text` or `message`, and either `language_code` or `language`.
+- `POST /api/voice-turn` accepts multipart file as either `audio` or `file`, and language as `language_code` or `language`.
+- Responses return `transcript`, `user_text`, and `user_transcript` consistently so any UI bubble binding renders cleanly.
 
-## Backend REST API Reference
+### Example Requests
 
-Interactive Swagger documentation is available locally at **`http://localhost:8000/docs`**.
+```bash
+# Health Check
+curl https://railvaani.onrender.com/health
 
-### `GET /health`
-Returns service readiness and active Sarvam models.
-```json
-{
-  "status": "ok",
-  "products": ["saaras:v4", "sarvam-105b-conversations", "bulbul:v4-flash"]
-}
+# December Hidden Gems (zero LLM credits)
+curl "https://railvaani.onrender.com/api/explore?month=12&tier=hidden_gem"
+
+# Tourist Destinations Reachable from Udaipur (zero LLM credits)
+curl "https://railvaani.onrender.com/api/explore?origin=Udaipur"
+
+# Ordered Route Coordinates for Mewar Express (12964)
+curl "https://railvaani.onrender.com/api/train/12964/route"
 ```
 
-### `POST /api/chat-turn`
-Processes a typed query with optional short-term conversation history.
-- **Request JSON:**
-  ```json
-  {
-    "message": "Udaipur se Delhi jaane ke liye raat ki kaunsi train hai?",
-    "language_code": "hi-IN",
-    "history": [
-      { "role": "user", "content": "..." },
-      { "role": "assistant", "content": "..." }
-    ]
-  }
-  ```
-- **Response JSON:**
-  ```json
-  {
-    "user_transcript": "...",
-    "detected_language": "hi-IN",
-    "reply_text": "...",
-    "trains": [],
-    "live_status": null,
-    "audio_base64": "...",
-    "latency": { "llm_ms": 1159.7, "tts_ms": 1891.0, "total_ms": 3050.7 }
-  }
-  ```
+---
 
-### `POST /api/voice-turn`
-Processes a recorded browser audio clip (`multipart/form-data`).
-- **Form fields:**
-  - `file`: audio blob (`.webm`, `.wav`, `.mp3`, etc. — ≤30s)
-  - `history`: JSON-encoded array of previous turns (default `"[]"`)
-- **Response JSON:** Same schema as `/api/chat-turn`, with `asr_ms` added inside `latency`.
+## The 6 Deterministic Agent Tools
 
-### `GET /api/train/{train_number}/route`
-Returns train metadata and deduplicated ordered stops joined with station coordinates (`lat`, `lon`, `state`) for Leaflet map rendering.
-- **Ordering:** `ORDER BY s.journey_day ASC, CAST(s.sequence AS INTEGER) ASC`
-- **404 behavior:** Returns `{"detail": "Train not found"}` when a train number is missing.
+Registered in `backend/services/agent_pipeline.py` under `TOOLS`:
+
+| # | Tool Name | Backing Source | Description |
+| :---: | :--- | :--- | :--- |
+| 1 | `search_trains(origin, destination)` | `railvaani.db` | Resolves station codes via `CITY_ALIASES` + SQLite and finds direct trains. |
+| 2 | `get_train_stops(train_number)` | `railvaani.db` | Returns ordered intermediate halts, arrival/departure times, and journey days. |
+| 3 | `get_live_train_status(train_number, lang)` | RailRadar API (60s cache) | Real-time GPS position, delay minutes, previous/next halt, and coach layout. |
+| 4 | `get_train_fare(train_number)` | RailRadar API (60s cache) | Approximate class-wise Indian Railways ticket fare details. |
+| 5 | `explore_india_destinations(month, tier, tag, origin, limit)` | `explore_india.json` + `railvaani.db` | Filters curated destinations and optionally attaches real direct trains from `origin`. |
+| 6 | `get_reachable_places(origin, limit)` | `railvaani.db` + `explore_india.json` | SQLite self-join returning downstream tourist destinations directly reachable from `origin`. |
 
 ---
 
-## Verified Real Runs & Measured Latency
+## Frontend UI & Dark Emerald Map Engineering
 
-All figures below come directly from verified local runs of RailVaani:
+Built with **Next.js 15**, **TypeScript**, **Tailwind CSS v4**, **Lucide Icons**, and **Leaflet**:
 
-| Run Type | Input | Verified Output | Latency Breakdown |
-| :--- | :--- | :--- | :--- |
-| **RailRadar Live GPS** | `GET /v1/trains/12964/live?lang=hi` | `12964 मेवाड़ एक्सप्रेस` · departed `BSJ` (भोपालसागर), next `KIN` (कपासन), **+8 min delay**, avg speed `60.1 km/h`, max speed `103.2 km/h`, 23-coach layout | Real-time feed (`2026-12-25T19:42:34+05:30`, 60s cache) |
-| **Voice (Hinglish)** | *"Hello मुझे Delhi से Mumbai जाना है।"* (`hi-IN` auto-detected) | `12952` Mumbai Rajdhani, `12172`, `12138` Punjab Mail, `12904` Golden Temple Mail, `12215`, `19024`, `12910` | **ASR:** 1016.4 ms · **LLM:** 1348.7 ms · **TTS:** 1783.8 ms · **Total:** **4148.9 ms** |
-| **Voice (Multi-turn Follow-up)** | *"मुझे 28 December को दिल्ली जाना है।"* | `12964` Mewar Express (`18:15 → 06:30`) & `12982` Chetak Express (`17:20 → 05:10`) | **ASR:** 818.4 ms · **LLM:** 337.0 ms · **TTS:** 2205.1 ms · **Total:** **3360.5 ms** |
-| **Voice (Out-of-scope Guardrail)** | *"28 December को मौसम कैसा है?"* | Polite railway-only scope refusal (does not hallucinate weather) | **ASR:** 709.7 ms · **LLM:** 244.5 ms · **TTS:** 1063.6 ms · **Total:** **2017.8 ms** |
-| **Text (Hinglish)** | *"Udaipur se Delhi jaane ke liye raat ki kaunsi train hai?"* | `12982` Chetak Express & `12964` Mewar Express | **LLM:** 1159.7 ms · **TTS:** 1891.0 ms · **Total:** **3050.7 ms** |
+- **3-Panel Split Workspace:** Left sidebar (brand + `New Journey Chat` + 11 Indian language chips + live hybrid DB badge + user footer), center conversational stream (voice/text input, audio replay, color-coded train cards with `★ Best Choice`), right panel (live Leaflet map + ordered StopTimeline).
+- **Dark Map Without Paid Watermarks:** Switched from CARTO (which required an API key watermark) to free **OpenStreetMap** tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`) styled via CSS dark invert/hue filters in `globals.css`.
+- **Null Island Bug Eliminated:** Raw railway datasets contain occasional `(0.0, 0.0)` coordinates that draw a line straight into the Atlantic Ocean. Filtered strictly to India's bounding box (`6 ≤ lat ≤ 38`, `68 ≤ lon ≤ 98`).
+- **Clean Route Readability:** Replaced 275 overlapping black dot markers with a double-layer neon emerald polyline, sparse permanent `rail-map-label` tooltips, bottom-right zoom controls, and a pulsing `LIVE` radar beacon.
 
 ---
 
-## Supported Indian Languages
-
-RailVaani surfaces quick-selection pills for **11 languages** in the left sidebar and auto-detects spoken input via `Saaras v4`:
-
-| Language | BCP-47 Code | Native Label | Voice Input (`Saaras v4`) | Voice Output (`Bulbul v4`) |
-| :--- | :--- | :--- | :---: | :---: |
-| Hindi | `hi-IN` | हिन्दी | Yes | Yes |
-| English (India) | `en-IN` | English | Yes | Yes |
-| Bengali | `bn-IN` | বাংলা | Yes | Yes |
-| Tamil | `ta-IN` | தமிழ் | Yes | Yes |
-| Telugu | `te-IN` | తెలుగు | Yes | Yes |
-| Marathi | `mr-IN` | मराठी | Yes | Yes |
-| Gujarati | `gu-IN` | ગુજરાતી | Yes | Yes |
-| Kannada | `kn-IN` | ಕನ್ನಡ | Yes | Yes |
-| Malayalam | `ml-IN` | മലയാളം | Yes | Yes |
-| Punjabi | `pa-IN` | ਪੰਜਾਬੀ | Yes | Yes |
-| Odia | `od-IN` | ଓଡ଼ିଆ | Yes | Yes |
-
----
-
-## Frontend UI & Map Engineering
-
-- **Framework:** Next.js 15 (App Router), TypeScript, Tailwind CSS v4, `lucide-react`.
-- **Theme:** Deep dark emerald command-center aesthetic (`#060a0d` base, `#10b981` / `#34d399` active accents, `#f59e0b` destination markers, monospace timings).
-- **Dynamic SSR bypass:** `RouteMap` loads via `next/dynamic(..., { ssr: false })` because Leaflet depends on the browser `window` object.
-- **Coordinate validation:** Every stop passes `6 ≤ lat ≤ 38` and `68 ≤ lon ≤ 98` before plotting, preventing invalid `(0.0, 0.0)` Null Island lines stretching outside India.
-- **Visual decluttering:** Trains with 100–275+ stops only place circle markers at start, midpoint, end, and evenly spaced intervals (`step = Math.ceil(valid.length / 10)` when `valid.length > 20`) so markers never bury the glowing route line.
-- **Live radar beacon:** Uses a custom CSS `@keyframes railPulse` `L.divIcon` anchored to the active station returned by RailRadar.
-- **Color-coded train type badges:** Visually distinguishes `Raj`, `Drnt`, `GR`, `SF`, and `Exp` trains with a `★ Best Choice` highlight on the top recommendation.
-
----
-
-## Memory Design (Short-Term & Long-Term)
-
-1. **Short-term conversational memory:**
-   - The client maintains the active chat thread in React state and sends `messages.slice(-8)` (`role`, `content`) on every `/api/chat-turn` and `/api/voice-turn` request.
-   - Keeping the window capped at 8 turns avoids unbounded token growth and preserves low LLM latency.
-2. **Long-term browser persistence (`localStorage`):**
-   - Key: `railvaani_chat_v1`
-   - Persists `messages`, `language`, and `selectedTrain` across page refreshes.
-   - Automatically strips heavy `audioBase64` payloads before serialization so the app never exhausts the browser's ~5 MB `localStorage` quota.
-   - Automatically re-fetches `/api/train/{selectedTrain}/route` on reload so the RailRadar map restores immediately.
-
----
-
-## Repository Structure
+## Project Directory Structure
 
 ```text
 Railvaani/
-├── .gitignore                       # Excludes .venv/, .env, backend/data/raw/, test_reply.wav, node_modules/
-├── README.md                        # Complete project documentation
 ├── backend/
-│   ├── .env                         # Local API secrets (NOT committed)
-│   ├── main.py                      # FastAPI server & REST endpoints
-│   ├── requirements.txt             # Python dependencies
 │   ├── data/
-│   │   ├── raw/                     # Raw stations.json & trains.json (NOT committed)
-│   │   └── railvaani.db             # 31.86 MB indexed SQLite DB (8,990 stations, 5,208 trains, 416,637 stops)
+│   │   ├── explore_india.json        # 22 curated destinations (verified codes)
+│   │   ├── railvaani.db              # 31.86 MB indexed SQLite DB (tracked in Git)
+│   │   └── raw/                      # Excluded via .gitignore (source JSONs)
 │   ├── scripts/
-│   │   └── build_db.py              # ETL script: raw JSON -> indexed SQLite
-│   └── services/
-│       ├── agent_pipeline.py        # Saaras v4 + Sarvam 105B (4 tools) + Bulbul v4 + latency timers
-│       ├── railradar_client.py      # Cached RailRadar live status & fare API client
-│       └── train_tools.py           # Deterministic SQL route search, city aliases & stop lookup
-└── frontend/
-    ├── .env.local                   # Local NEXT_PUBLIC_API_URL (NOT committed)
-    ├── package.json
-    └── src/
-        ├── app/
-        │   ├── globals.css          # Dark OSM tile filter, radar pulse animation & tooltip styles
-        │   └── page.tsx             # Split Voice Chat + RailRadar workspace
-        └── components/
-            ├── RouteMap.tsx         # Leaflet neon map, India bbox filter & pulsing LIVE beacon
-            └── StopTimeline.tsx     # Ordered vertical stop strip with live halt highlight
+│   │   └── build_db.py               # Builds & indexes railvaani.db from raw JSON
+│   ├── services/
+│   │   ├── agent_pipeline.py         # Saaras v4 + Sarvam 105B (6 tools) + Bulbul v4
+│   │   ├── railradar_client.py       # Live GPS & fare client (60s in-memory cache)
+│   │   └── train_tools.py            # SQLite search, stops, explore & reachability
+│   ├── .env                          # Excluded via .gitignore (API keys)
+│   ├── main.py                       # FastAPI server, CORS, REST endpoints
+│   └── requirements.txt              # Python dependencies
+├── frontend/
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── globals.css           # Tailwind v4 + Leaflet dark tile CSS filter
+│   │   │   ├── layout.tsx            # Root metadata & fonts
+│   │   │   └── page.tsx              # Main RailVaani 3-panel voice UI
+│   │   └── components/
+│   │       ├── RouteMap.tsx          # Neon emerald Leaflet route map + LIVE beacon
+│   │       └── StopTimeline.tsx      # Ordered multi-day stop itinerary
+│   ├── .env.local                    # Excluded via .gitignore (local API URL)
+│   └── package.json                  # Next.js 15 + Leaflet + Lucide deps
+├── .gitignore
+└── README.md
 ```
 
 ---
 
-## Prerequisites & Local Setup
+## Local Setup Guide
 
-### Requirements
-- **Python** 3.10+
-- **Node.js** 18+
-- **Sarvam AI API key** from [indus.sarvam.ai](https://indus.sarvam.ai/)
-- **RailRadar API key** from [railradar.in/docs](https://railradar.in/docs) *(free tier: 500 req/month; static SQLite features work without it)*
+### Prerequisites
+- **Python 3.10+**
+- **Node.js 18+** & `npm`
+- **Sarvam AI API Key** (`sk_...` from [Indus Dashboard](https://docs.sarvam.ai/api/getting-started/quickstart))
+- **RailRadar API Key** (free tier: 500 req/month, 30 req/min from [railradar.in](https://railradar.in/docs))
 
-### Step 1: Clone & Set Up Python Environment
+### 1. Clone the Repository
 ```powershell
 git clone https://github.com/prince29-dev/Railvaani.git
 cd Railvaani
-
-python -m venv .venv
-# Windows PowerShell:
-.\.venv\Scripts\activate
-# Mac / Linux:
-source .venv/bin/activate
-
-pip install -r backend/requirements.txt
 ```
 
-### Step 2: Configure Backend Secrets
-Create `backend/.env` (UTF-8, no spaces around `=`, no quotes):
+### 2. Backend Setup (Windows PowerShell)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt
+```
+
+Create `backend\.env` *(no quotes, no spaces around `=`)*:
 ```env
-SARVAM_API_KEY=your_sarvam_api_key_here
-RAILRADAR_API_KEY=your_railradar_api_key_here
+SARVAM_API_KEY=sk_your_actual_sarvam_key
+RAILRADAR_API_KEY=your_actual_railradar_key
 FRONTEND_ORIGIN=http://localhost:3000
 ```
 
-### Step 3: Build SQLite Database *(skip if `railvaani.db` already exists)*
-Download `stations.json` and `trains.json` from [prasenjit-27/Indian-Railway-Data](https://github.com/prasenjit-27/Indian-Railway-Data) into `backend/data/raw/`, then run:
-```powershell
-python backend\scripts\build_db.py
-```
+Verify `backend/data/railvaani.db` exists (already included in the repository!). If you ever want to rebuild it from scratch using `prasenjit-27/Indian-Railway-Data`, place `stations.json` and `trains.json` in `backend/data/raw/` and run `python backend/scripts/build_db.py`.
 
-Expected output:
-```text
-Stations: 8990
-Trains:   5208
-Stops:    416637
-DB size:  31.86 MB
-```
-
-### Step 4: Start Backend Server (Terminal 1)
+Start the FastAPI backend:
 ```powershell
 cd backend
 uvicorn main:app --reload
 ```
-Verify Swagger UI at **`http://localhost:8000/docs`**.
 
-### Step 5: Start Frontend Server (Terminal 2)
+Verify in a second PowerShell tab (use `curl.exe` on PowerShell!):
+```powershell
+curl.exe http://127.0.0.1:8000/health
+curl.exe "http://127.0.0.1:8000/api/explore?origin=Udaipur"
+```
+
+### 3. Frontend Setup (New Terminal)
 ```powershell
 cd frontend
 npm install
-# Create frontend/.env.local with:
-# NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+Create `frontend\.env.local`:
+```env
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+```
+
+Start Next.js:
+```powershell
 npm run dev
 ```
-Open **`http://localhost:3000`**.
+
+Open **http://localhost:3000** in your browser and allow microphone access for voice queries!
 
 ---
 
 ## Environment Variables Reference
 
-| File | Variable | Required | Default | Purpose |
-| :--- | :--- | :---: | :--- | :--- |
-| `backend/.env` | `SARVAM_API_KEY` | Yes | — | Authenticates `Saaras v4`, `Sarvam 105B`, and `Bulbul v4` |
-| `backend/.env` | `RAILRADAR_API_KEY` | Optional | `""` | Authenticates live tracking & fare calls to `api.railradar.in` |
-| `backend/.env` | `FRONTEND_ORIGIN` | Optional | `http://localhost:3000` | Allowed CORS origin for FastAPI |
-| `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Optional | `http://localhost:8000` | Base URL of the deployed or local FastAPI backend |
+### Backend (`backend/.env` and Render Environment)
+| Variable | Required | Example | Purpose |
+| :--- | :---: | :--- | :--- |
+| `SARVAM_API_KEY` | Yes | `sk_...` | Authenticates Saaras v4, Sarvam 105B, and Bulbul v4 Flash via `api_subscription_key`. |
+| `RAILRADAR_API_KEY` | Yes | `rr_...` | Authenticates live GPS status & fare lookups on `api.railradar.in`. |
+| `FRONTEND_ORIGIN` | Yes (Prod) | `https://railvaani.vercel.app` | Comma-separated allowed CORS origins (no trailing slash). |
+
+### Frontend (`frontend/.env.local` and Vercel Environment)
+| Variable | Required | Example | Purpose |
+| :--- | :---: | :--- | :--- |
+| `NEXT_PUBLIC_API_URL` | Yes | `https://railvaani.onrender.com` | Base URL of the FastAPI backend (baked at Next.js build time, no trailing slash). |
 
 ---
 
-## Testing & Verification Commands
+## Production Deployment (Render + Vercel)
 
-### Test Local SQL Route Lookup
-```powershell
-python backend\services\train_tools.py
-```
-
-### Test Live RailRadar Client (uses 1 cached request)
-```powershell
-cd backend
-python services\railradar_client.py
-```
-
-### Test Full Sarvam Tool-Calling + TTS Pipeline
-```powershell
-cd C:\Users\hp\Railvaani
-$env:PYTHONPATH="backend"; python backend\services\agent_pipeline.py
-```
-
-### Check `dotenv` Key Loading Without Printing Secrets
-```powershell
-python -c "from dotenv import load_dotenv; import os; load_dotenv('backend/.env'); k=os.getenv('SARVAM_API_KEY',''); print('Loaded length:', len(k), 'starts with:', k[:3])"
-```
-
-### Verify Station Coordinate Coverage for Any Train
-```powershell
-python -c "import sqlite3; c=sqlite3.connect('backend/data/railvaani.db'); print(c.execute('SELECT COUNT(*), COUNT(st.lat) FROM stops s LEFT JOIN stations st ON s.station_code=st.code WHERE s.train_number=\"12982\"').fetchone())"
-```
-
----
-
-## Deployment Guide (Render + Vercel)
-
-### Backend on Render (or Railway)
-1. Create a new Web Service pointing to your GitHub repo.
-2. Set **Root Directory** to `backend`.
-3. **Build Command:** `pip install -r requirements.txt`
-4. **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
-5. Add environment variables:
-   - `SARVAM_API_KEY`
-   - `RAILRADAR_API_KEY`
-   - `FRONTEND_ORIGIN=https://<your-vercel-app>.vercel.app`
+### Backend on Render (Singapore Region · Free Tier)
+- **Root Directory:** `backend/`
+- **Runtime:** `Python 3`
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- **Environment Variables:** `SARVAM_API_KEY`, `RAILRADAR_API_KEY`, `FRONTEND_ORIGIN=https://railvaani.vercel.app`
+- **Live URL:** `https://railvaani.onrender.com`
+- **Keep-Alive Tip:** Set a free 10-minute ping on [cron-job.org](https://www.google.com/search?q=https%3A%2F%2Fcron-job.org) or [UptimeRobot](https://www.google.com/search?q=https%3A%2F%2Fuptimerobot.com) pointing to `https://railvaani.onrender.com/health` so the free tier instance never sleeps during judging.
 
 ### Frontend on Vercel
-1. Import `https://github.com/prince29-dev/Railvaani` at Vercel.
-2. Set **Root Directory** to `frontend`.
-3. Add environment variable:
-   - `NEXT_PUBLIC_API_URL=https://<your-render-backend-url>`
-4. Deploy and test a voice turn, a sample route card, and `12964 Live Status` on the public URL.
+- **Root Directory:** `frontend` *(do not deploy as `Services`, since backend runs on Render)*
+- **Framework Preset:** `Next.js`
+- **Environment Variable:** `NEXT_PUBLIC_API_URL=https://railvaani.onrender.com`
+- **Live URL:** `https://railvaani.vercel.app`
 
 ---
 
-## Credit, Quota & Rate-Limit Guardrails
+## Engineering Challenges, Fixes & Lessons Learned
 
-- **RailRadar 60-second in-memory cache:** Prevents repeated demo clicks on the same train from draining the 500 req/month free quota.
-- **SQLite handles all static searches:** Multi-city train searches and ordered stop lists cost **zero** external API calls.
-- **25-second mic auto-stop:** Prevents oversized uploads that fail Saaras's 30-second synchronous endpoint limit.
-- **Compact LLM tool payloads:** `_live_status_tool()` trims massive live stop arrays down to 16 key fields before passing them to `Sarvam 105B`.
-- **8-turn history cap:** Prevents unbounded prompt growth across long sessions.
+Real bugs we hit and solved while shipping RailVaani across Day 1 and Day 2:
 
----
-
-## Privacy & Security Notes
-
-- **Secrets stay server-side:** Both `SARVAM_API_KEY` and `RAILRADAR_API_KEY` live strictly in `backend/.env` (git-ignored) and are never shipped to client-side JavaScript.
-- **No persistent audio storage:** Recorded voice clips are processed in memory and forwarded to Sarvam for transcription — never saved to server disk.
-- **Client-side chat history:** Conversation logs stay solely inside the user's browser `localStorage`.
-- **Not affiliated with Indian Railways:** RailVaani is an independent hackathon project and is not affiliated with Indian Railways, IRCTC, or CRIS.
-
----
-
-## Honest Limitations
-
-- **No ticket booking:** RailVaani is an intelligent journey discovery, live status, and fare assistant — it does not process IRCTC bookings or payments.
-- **Static base schedule dataset:** Route timetables and distances reflect the MIT-licensed open dataset; always confirm final schedules on official IRCTC/NTES channels before traveling.
-- **Distance field edge case:** Certain raw stop rows in the open dataset omit per-stop cumulative distance, which can yield `0.0` on raw stop subtraction.
-- **Straight station-to-station segments:** Map polylines connect station GPS points rather than full curved track GeoJSON geometry.
-- **Free-tier cold starts:** Hosted free-tier backend instances (e.g., Render) may sleep after inactivity and take a few seconds on the first request.
-- **Uncommon station nicknames:** Major Indian metros use curated alias maps (`CITY_ALIASES`); obscure colloquial spellings fall back to SQL `LIKE` matching.
-
----
-
-## Troubleshooting
-
-| Symptom | Cause | Fix |
+| Problem Encountered | Root Cause | Exact Fix |
 | :--- | :--- | :--- |
-| `403 invalid_api_key_error` | Missing or malformed `SARVAM_API_KEY=` in `backend/.env` | Ensure UTF-8 file contains `SARVAM_API_KEY=sk_...` with no spaces or quotes |
-| `python-dotenv could not parse statement` | Line 1 missing `KEY=` prefix or wrong encoding | Rewrite `backend/.env` cleanly in VS Code and save |
-| `API KEY REQUIRED` tiles on map | Cached/older CARTO tile URL | Use `https://tile.openstreetmap.org/{z}/{x}/{y}.png` with dark CSS filter |
-| Train line shoots into the ocean | Invalid `(0.0, 0.0)` coordinates in raw JSON | Ensure India bounding-box filter (`6 ≤ lat ≤ 38`, `68 ≤ lon ≤ 98`) is active in `RouteMap.tsx` |
-| `GET /` returns `{"detail":"Not Found"}` | Root route isn't defined by default | Open `/health` or `/docs` instead |
-| Wrong year in date replies (e.g., 2024) | Missing runtime date in system prompt | Ensure `datetime.now().strftime("%A, %d %B %Y")` is injected in `agent_pipeline.py` |
-| `git push` rejected (`fetch first`) | Remote has web commits (e.g., edited `README.md`) | Run `git pull --rebase origin main` then `git push origin main` |
+| `TypeError: SarvamAI.__init__() got an unexpected keyword argument 'api_key'` | `sarvamai` SDK v0.1.52 expects `api_subscription_key`, not `api_key`. | Changed initialization to `SarvamAI(api_subscription_key=SARVAM_API_KEY)`. |
+| `TypeError: TextToSpeechClient.convert() got an unexpected keyword argument 'target_language_code'` | Older cookbook snippets show `target_language_code`, while current SDK requires `language_code`. | Updated TTS call to `language_code=tts_lang`. |
+| `sqlite3.OperationalError: no such column: t.name` / `s.arrival` | Actual schema uses `trains.train_name` and `stops.arrival_time` / `departure_time`. | Verified via `PRAGMA table_info(...)` and aligned all SQL queries + response aliases. |
+| `[object Object]` 422 error on frontend submit | Payload key mismatch (`text` vs `message`, `language_code` vs `language`). | Made FastAPI Pydantic schemas accept both aliases cleanly. |
+| Blank green user chat bubble | Frontend expected `user_text` / `user_transcript` while response only returned `transcript`. | Returned `transcript`, `user_text`, and `user_transcript` together. |
+| Atlantic Ocean "Null Island" line on map | Invalid `(0.0, 0.0)` station coordinates in raw data. | Filtered strictly to India bounding box (`6 ≤ lat ≤ 38`, `68 ≤ lon ≤ 98`). |
+| CARTO `API KEY REQUIRED` watermark | Tile provider changed key policy. | Switched to free OpenStreetMap tiles + custom CSS dark emerald filter. |
+| LLM answered dates in `2024` | No runtime calendar anchor in system prompt. | Injected `Today's date is {datetime.now().strftime("%A, %d %B %Y")}` dynamically. |
+| `502 Bad Gateway` on Render after inactivity | Render free tier spins down after idle period (50s cold start). | Verified logs, restarted service, and recommended 10-min `/health` keep-alive ping. |
+| PowerShell UTF-8 BOM JSON issue | `Set-Content -Encoding UTF8` writes a BOM header. | Used `encoding="utf-8-sig"` in `_load_explore_data()`. |
+| `python-dotenv` parse error on line 1 | Extra quotes/spaces in `.env`. | Stored clean `KEY=value` pairs with no quotes or spaces. |
+
+### Honest Product Feedback Shared with Sarvam AI
+- **Bulbul v4 Flash REST Latency:** TTS was consistently the slowest leg of the voice pipeline (~1.6–2.2s vs ~0.3–1.3s LLM and ~0.5–1.0s ASR). Turnkey streaming FastAPI + Next.js examples would dramatically improve conversational feel.
+- **Default Persona Tone:** `shubh_enhi_ads` sounds slightly promotional; a calmer neutral assistant default would fit utility apps better.
+- **Transport Entity Pronunciation:** Improved built-in normalization for 5-digit train numbers (`12964`), station codes (`UDZ`, `AGC`), and 24-hour times would reduce prompt engineering overhead.
 
 ---
 
-## Hackathon Sprint Progress
+## Honest Limitations & Credit Guardrails
 
-- [x] **Data & ETL:** Built 31.86 MB indexed SQLite database (`8,990` stations, `5,208` trains, `416,637` stops).
-- [x] **Core Voice Pipeline:** Wired `Saaras v4`, `Sarvam 105B` tool calling, and `Bulbul v4` 24 kHz TTS with latency telemetry.
-- [x] **Live Telemetry:** Integrated `RailRadar API` (`live` GPS status + `fare`) with 60-second caching and compact summarization.
-- [x] **Dashboard UI:** Built Next.js 15 dark emerald split workspace with `RouteMap`, `StopTimeline`, 11 Indian languages, `localStorage` persistence, and 1-click sample cards.
-- [ ] **Production Deployment:** Deploy backend to Render and frontend to Vercel for the live demo link.
-- [ ] **Final Polish:** Add `.ics` calendar trip reminder export, record 90-second demo video, submit product feedback, and publish final build-in-public updates.
-
----
-
-## Planned Next Iterations
-
-- **Actual curved track GeoJSON:** Wire RailRadar's `/v1/trains/{number}/route?geometry=true` endpoint so polylines hug real railway tracks instead of straight station-to-station segments.
-- **Sarvam Prism intent telemetry:** Display fast calibrated intent classification scores alongside `ASR · LLM · TTS` latency badges.
-- **Document AI (Sarvam Vision):** Allow uploading an IRCTC e-ticket PDF/screenshot to extract train details and plot the journey directly on RailRadar.
-- **One-click `.ics` calendar export:** Turn any confirmed train option into a downloadable departure reminder.
+- **Schedule vs. Live Data:** Static schedules come from an open-source MIT snapshot (`prasenjit-27/Indian-Railway-Data`); special/temporary festival trains may not appear in SQLite.
+- **RailRadar Free-Tier Quota:** Limited to 500 requests/month and 30 req/min, mitigated with a 60-second in-memory cache.
+- **Render Free-Tier Cold Start:** First request after idle spin-down can take 30–50 seconds unless kept warm via `/health` ping.
+- **Curated Explore Coverage:** `explore_india.json` currently covers 22 verified destinations across India (expandable without changing any code!).
+- **TTS Mode:** Currently uses REST synthesis (24 kHz WAV); streaming WebSocket audio is on the roadmap for even faster first-byte playback.
+- **No Unverified Booking Claims:** RailVaani provides discovery, schedules, live status, and approximate fares — it does not process IRCTC payments or book PNR tickets directly.
 
 ---
 
-## Credits & Data Sources
+## Future Roadmap
 
-- **AI Stack:** [Sarvam AI](https://www.google.com/search?q=https%3A%2F%2Fwww.sarvam.ai%2F) — `Saaras v4`, `Sarvam 105B`, `Bulbul v4`
-- **Live Train Telemetry:** [RailRadar API](https://railradar.in/docs)
-- **Open Railway Schedule Dataset:** [prasenjit-27/Indian-Railway-Data](https://github.com/prasenjit-27/Indian-Railway-Data) (MIT License)
-- **Mapping Libraries:** [Leaflet](https://www.google.com/search?q=https%3A%2F%2Fleafletjs.com%2F) & [OpenStreetMap](https://www.google.com/search?q=https%3A%2F%2Fwww.openstreetmap.org%2F) contributors
+### Short-Term Hackathon Upgrades
+- **Sarvam Prism Intent Router:** Fast pre-LLM classifier (`search_train` | `live_status` | `fare` | `explore_india` | `out_of_scope`) to lower latency and conserve 105B credits.
+- **Document AI IRCTC Ticket Scanner:** Upload an IRCTC ticket PDF or screenshot → auto-extract train number, date, and boarding station → plot route & check live delay instantly.
+- **Mayura / Sarvam Translate:** Dynamically translate route card metadata and Explore India descriptions into the user's selected regional language.
+- **WebSocket Streaming TTS:** Lower time-to-first-audio below ~500 ms for more natural live conversation.
+- **Curved Track Geometry & `.ics` Export:** Render real rail-track GeoJSON paths on Leaflet and export planned trips as calendar reminders.
+
+### Beyond Hackathon: Broader Vision
+- **Waitlist & Punctuality Forecasting:** Historical ML models to estimate waitlist confirmation odds and cascading delays across congested corridors.
+- **Scale & Real-World Resilience:** Extend passenger voice queries toward low-latency, network-wide decision support—handling mixed-speed corridors, noisy edge environments, legacy rolling stock data gaps, and multilingual passenger communication without adding control-room alert fatigue.
 
 ---
 
-*Built solo by **Prince Singh Rao** (`prince29-dev`) for the **Sarvam AI Year-End Hackathon 2026**.*
+## Data Sources, Attribution & License
+
+- **Indian Railways Schedule Data:** [`prasenjit-27/Indian-Railway-Data`](https://github.com/prasenjit-27/Indian-Railway-Data) (MIT License) — `stations.json` (8,990 stations) & `trains.json` (5,208 trains).
+- **Live Running Status & Fares:** [RailRadar API](https://railradar.in/docs).
+- **AI Voice & Language Stack:** [Sarvam AI](https://docs.sarvam.ai/api/getting-started/quickstart) (Saaras v4, Sarvam 105B, Bulbul v4 Flash, Voice Agents, Content Studio, Cowork).
+- **Map Tiles:** © [OpenStreetMap](https://www.google.com/search?q=https%3A%2F%2Fwww.openstreetmap.org%2Fcopyright) contributors, rendered with [Leaflet](https://www.google.com/search?q=https%3A%2F%2Fleafletjs.com%2F).
+
+Built solo with curiosity and real-world grit by **Prince Singh Rao** (`prince29-dev`) for the **Sarvam AI Year-End Hackathon 2026** (Dec 25–30, 2026).
+
+If you find RailVaani useful or inspiring, consider starring the repo!
+
+---
+
+## Judge Quick-Test Prompt Gallery
+
+Judges and testers can open **[https://railvaani.vercel.app](https://www.google.com/search?q=https%3A%2F%2Frailvaani.vercel.app)** and try any of these verified queries via voice or text:
+
+| Category | Example Prompt | Expected Tool(s) Triggered |
+| :--- | :--- | :--- |
+| **Direct Train Search (Hinglish)** | *"Udaipur se Delhi jaane ke liye raat ki kaunsi train hai?"* | `search_trains` |
+| **Direct Train Search (Hindi Voice)** | *"मुझे कल भोपाल से दिल्ली जाना है, सबसे तेज़ ट्रेन कौन सी है?"* | `search_trains` |
+| **Live GPS Running Status** | *"12964 Mewar Express abhi kahan hai aur kitni late hai?"* | `get_live_train_status` |
+| **Ticket Fare Check** | *"12964 ka kiraya kitna hoga?"* | `get_train_fare` |
+| **Ordered Stop Timeline** | *"12966 Udaipur Gwalior Express ke saare stops dikhao"* | `get_train_stops` |
+| **Explore: Reachable Places** | *"Main Udaipur se train se kahan-kahan ja sakta hoon?"* | `get_reachable_places` |
+| **Explore: Hidden Gems** | *"December mein ghoomne ke liye hidden gems kaunse hain?"* | `explore_india_destinations` |
+| **Explore: Top 10 Scenic** | *"India mein top 10 scenic rail destinations batao"* | `explore_india_destinations` |
+| **Multi-Turn Follow-up** | *"Is train ka kiraya aur live status dono batao"* | `get_train_fare` + `get_live_train_status` |
+| **Out-of-Scope Guardrail** | *"28 December ko mausam kaisa rahega?"* | *(None — politely declines)* |
+
+---
+
+## Demo Video Production Workflow (Content Studio + Cowork)
+
+The RailVaani hackathon demo video was produced in a hybrid real-recording + AI-voiceover workflow:
+
+1. **Sprint Planning & Script Structuring (`Cowork`):** Planned the 45–50 second demo beats (Hook → Live Voice Query → Route Map & Timeline → Outro) and tracked Day 1 & Day 2 checkpoints in one workflow.
+2. **Real Live Screen Capture:** Recorded `https://railvaani.vercel.app` directly in Windows showing a real Hindi voice query from **Bhopal to Delhi**, live **Sarvam 105B** tool execution, real **Bulbul v4 Flash** Hindi audio playback, and the neon emerald **Leaflet RouteMap (`12192`) + StopTimeline**.
+3. **Clean Intro & Outro Voice-Over (`Content Studio`):** Generated crisp intro (`0:00–0:13`) and outro (`0:42–0:50`) narration using Sarvam **Content Studio** while leaving the original live Bulbul v4 response (`0:14–0:42`) completely untouched and audible.
+4. **Final Edit & Upload:** Assembled cleanly with zero watermarks, uploaded to YouTube, and linked directly in the hackathon **Send Update** form and Checkpoint 2.
+
+---
+
+## Day-by-Day Build Log (Sarvam AI Year-End Hackathon 2026)
+
+### Day 1 — Dec 25, 2026 (Core Voice Agent MVP)
+- Built indexed SQLite schedule DB (`railvaani.db`, 31.86 MB: `8,990` stations, `5,208` trains, `416,637` stops).
+- Integrated **Saaras v4** ASR + **Sarvam 105B** tool calling + **Bulbul v4 Flash** TTS (`POST /api/chat-turn`, `POST /api/voice-turn`).
+- Integrated live **RailRadar API** with 60-second in-memory cache (`get_live_train_status`, `get_train_fare`).
+- Built Next.js 15 dark emerald split workspace with **Leaflet + OpenStreetMap**, fixed Null Island `(0,0)` bug, deduplicated `StopTimeline`.
+- Submitted **Checkpoint 1** and pushed initial build to GitHub (`prince29-dev/Railvaani`).
+
+### Day 2 — Dec 26, 2026 (Explore India, Production Deploy, Demo & Feedback)
+- Created `backend/data/explore_india.json` (`22` destinations, 100% station-code verified against `railvaani.db`).
+- Added 2 new deterministic tools (`explore_india_destinations`, `get_reachable_places`) + zero-credit `GET /api/explore` endpoint.
+- Fixed SDK compatibility bugs (`api_subscription_key`, `language_code`), SQL column names (`train_name`, `arrival_time`, `departure_time`), and 422 payload aliasing.
+- Deployed **Backend on Render (Singapore)** (`https://railvaani.onrender.com`) and **Frontend on Vercel** (`https://railvaani.vercel.app`).
+- Verified live production `/health` (`db_exists: true`) and live end-to-end voice query + route map playback.
+- Produced demo video with **Content Studio**, tracked planning with **Cowork**, submitted **Product Feedback**, and updated **Checkpoint 2**.
+
+---
+
+## Verification Commands (Reproduce Locally in 10 Seconds)
+
+```powershell
+# 1. Verify all 22 Explore India station codes exist in railvaani.db
+python -c "import json, sqlite3; c=sqlite3.connect('backend/data/railvaani.db'); d=json.load(open('backend/data/explore_india.json', encoding='utf-8-sig')); missing=[x['nearest_station_code'] for x in d if not c.execute('SELECT 1 FROM stations WHERE code=?', (x['nearest_station_code'],)).fetchone()]; print('Total:', len(d), 'Missing:', missing)"
+
+# 2. Verify live backend database & Explore endpoint
+curl.exe https://railvaani.onrender.com/health
+curl.exe "https://railvaani.onrender.com/api/explore?month=12&tier=hidden_gem"
+curl.exe "https://railvaani.onrender.com/api/explore?origin=Udaipur"
+```
+
+---
+
+## Quick Troubleshooting FAQ
+
+- **`Failed to fetch` on Vercel:** Check that Render is awake (`https://railvaani.onrender.com/health`), `FRONTEND_ORIGIN` equals `https://railvaani.vercel.app` (no trailing slash), and `NEXT_PUBLIC_API_URL` is set on Vercel before building.
+- **`502 Bad Gateway` on Render:** Free tier instances spin down after inactivity; wait 30–50s or trigger **Manual Deploy → Restart service**. Keep warm with a 10-minute ping on `cron-job.org` or `UptimeRobot`.
+- **`curl` fails in PowerShell:** Windows PowerShell aliases `curl` to `Invoke-WebRequest`; use `curl.exe` instead.
+- **`Unknown at rule @theme` in VS Code CSS:** Harmless Tailwind v4 syntax warning; Next.js compiles cleanly.
+
