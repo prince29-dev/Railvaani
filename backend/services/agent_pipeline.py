@@ -1,31 +1,52 @@
-import base64
 import json
 import os
 import time
 from datetime import datetime
 from pathlib import Path
+
 from dotenv import load_dotenv
 from sarvamai import SarvamAI
+
 from services.railradar_client import get_live_train_status, get_train_fare
-from services.train_tools import get_train_stops, search_trains
+from services.train_tools import (
+    explore_india_destinations,
+    get_reachable_places,
+    get_train_stops,
+    search_trains,
+)
 
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+# Load backend/.env reliably regardless of working directory
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
 
-API_KEY = os.getenv("SARVAM_API_KEY", "")
-client = SarvamAI(api_subscription_key=API_KEY, timeout=45)
+SARVAM_API_KEY = os.getenv("SARVAM_API_KEY", "").strip()
+client = SarvamAI(api_subscription_key=SARVAM_API_KEY)
 
-TOOLS_SCHEMA = [
+LLM_MODEL = "sarvam-105b-conversations"
+ASR_MODEL = "saaras:v4"
+TTS_MODEL = "bulbul:v4-flash"
+DEFAULT_SPEAKER = "shubh_enhi_ads"
+
+TOOLS = [
     {
         "type": "function",
         "function": {
             "name": "search_trains",
-            "description": "Search real Indian Railways trains between two cities or station codes.",
+            "description": (
+                "Search direct trains between two Indian cities or station codes "
+                "using the local Indian Railways SQLite schedule database."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "origin": {"type": "string", "description": "Origin city or station code, e.g. Udaipur or UDZ"},
-                    "destination": {"type": "string", "description": "Destination city or station code, e.g. Delhi or NDLS"},
-                    "day": {"type": "string", "description": "Optional 3-letter weekday: MON, TUE, WED, THU, FRI, SAT, SUN"},
+                    "origin": {
+                        "type": "string",
+                        "description": "Origin city or station code (e.g. Udaipur, UDZ, Delhi, NDLS).",
+                    },
+                    "destination": {
+                        "type": "string",
+                        "description": "Destination city or station code (e.g. Mumbai, BCT, Bengaluru).",
+                    },
                 },
                 "required": ["origin", "destination"],
             },
@@ -35,11 +56,17 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "get_train_stops",
-            "description": "Get ordered stops and timings for a specific 5-digit Indian Railways train number.",
+            "description": (
+                "Get ordered intermediate halts, arrival/departure times, and journey days "
+                "for a specific Indian Railways train number."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "train_number": {"type": "string", "description": "5-digit train number, e.g. 12964"},
+                    "train_number": {
+                        "type": "string",
+                        "description": "5-digit Indian Railways train number (e.g. 12964).",
+                    },
                 },
                 "required": ["train_number"],
             },
@@ -49,12 +76,21 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "get_live_train_status",
-            "description": "Get real-time LIVE running status, current station, delay in minutes, next halt, speed, and coach position for an Indian Railways train.",
+            "description": (
+                "Fetch live GPS running status, current station, delay in minutes, next halt, "
+                "and coach position for a train number via RailRadar."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "train_number": {"type": "string", "description": "5-digit train number, e.g. 12964"},
-                    "lang": {"type": "string", "description": "Short language code: hi, en, mr, gu, bn, ta, te, kn, ml, pa"},
+                    "train_number": {
+                        "type": "string",
+                        "description": "5-digit train number (e.g. 12964).",
+                    },
+                    "lang": {
+                        "type": "string",
+                        "description": "2-letter language code like en, hi, mr, gu, bn, ta, te, kn, ml, pa.",
+                    },
                 },
                 "required": ["train_number"],
             },
@@ -64,175 +100,342 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "get_train_fare",
-            "description": "Get ticket fare options for a specific Indian Railways train number.",
+            "description": (
+                "Get approximate class-wise fare details for a train number via RailRadar."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "train_number": {"type": "string", "description": "5-digit train number, e.g. 12964"},
+                    "train_number": {
+                        "type": "string",
+                        "description": "5-digit train number (e.g. 12964).",
+                    },
                 },
                 "required": ["train_number"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "explore_india_destinations",
+            "description": (
+                "Discover curated Indian travel destinations reachable by train. "
+                "Use for questions about top 10 places, hidden gems, scenic rail routes, "
+                "or best city/places to visit in a specific month. "
+                "If the user mentions their starting city, pass 'origin' so real direct trains are included."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "month": {
+                        "type": "integer",
+                        "description": "Month number 1-12 (e.g. 12 for December, 7 for July).",
+                    },
+                    "tier": {
+                        "type": "string",
+                        "enum": ["top_10", "hidden_gem"],
+                        "description": "Filter by iconic 'top_10' or offbeat 'hidden_gem'.",
+                    },
+                    "tag": {
+                        "type": "string",
+                        "description": "Optional theme: heritage, coastal, mountains, spiritual, scenic_train, monsoon, desert, nature.",
+                    },
+                    "origin": {
+                        "type": "string",
+                        "description": "Optional starting city or station code to attach real direct trains.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max destinations to return (default 5, max 10).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_reachable_places",
+            "description": (
+                "Find curated tourist destinations directly reachable by train from the user's starting city. "
+                "Use when user asks 'main [city] se kahan-kahan ja sakta hoon?' or 'where can I go by train from here?'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "origin": {
+                        "type": "string",
+                        "description": "Starting city or station name (e.g. Udaipur, Jaipur, Delhi).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max destinations to return (default 6).",
+                    },
+                },
+                "required": ["origin"],
             },
         },
     },
 ]
 
 
-def _live_status_tool(train_number: str, lang: str = "hi") -> dict:
-    raw = get_live_train_status(train_number, lang=lang)
-    if "error" in raw:
-        return raw
-    d = raw.get("data") or {}
-    loc = d.get("currentLocation") or {}
-    nxt = d.get("nextHalt") or {}
-    prv = d.get("previousHalt") or {}
-    tr = d.get("train") or {}
-    return {
-        "trainNumber": d.get("trainNumber"),
-        "trainName": d.get("trainName"),
-        "status": d.get("status"),
-        "isLive": d.get("isLive"),
-        "trackingMode": d.get("trackingMode"),
-        "lastUpdatedAt": d.get("lastUpdatedAt"),
-        "delayMinutes": d.get("delayMinutes"),
-        "currentStation": loc.get("stationName"),
-        "currentStationCode": loc.get("stationCode"),
-        "currentStatus": loc.get("status"),
-        "previousHalt": prv.get("stationName"),
-        "nextHalt": nxt.get("stationName"),
-        "nextHaltCode": nxt.get("stationCode"),
-        "distanceKm": tr.get("distance"),
-        "avgSpeedKmh": tr.get("avgSpeed"),
-        "coachPosition": tr.get("coachPosition"),
-    }
+def _build_system_prompt(language_code: str) -> str:
+    today_str = datetime.now().strftime("%A, %d %B %Y")
+    return f"""You are RailVaani, a warm, concise, voice-first Indian Railways assistant.
+Today's date is {today_str}.
+Respond in the user's language (detected/selected language code: {language_code}).
+Keep replies natural and spoken-friendly (typically 2-5 short sentences) because your reply will be read aloud via TTS.
 
-
-TOOL_MAP = {
-    "search_trains": search_trains,
-    "get_train_stops": get_train_stops,
-    "get_live_train_status": _live_status_tool,
-    "get_train_fare": get_train_fare,
-}
-
-BASE_SYSTEM_PROMPT = """You are RailVaani, a helpful real-time Indian Railways voice assistant.
-- ALWAYS call the right tool before mentioning any train number, timing, live status, delay, or fare. Never guess.
-- For route/schedule queries, call search_trains.
-- For stop list queries, call get_train_stops.
-- For live location, delay, speed, or coach position queries, call get_live_train_status.
-- For ticket fare/price/kiraya queries, call get_train_fare.
-- Reply in the SAME language the user spoke (Hindi/Hinglish/Tamil/English/etc.).
-- Keep your spoken reply short (2-3 crisp sentences, under 400 characters) so it sounds natural when read aloud.
-- Write Indic words in native script and train numbers/station codes clearly.
+Strict grounding rules:
+- NEVER invent train numbers, timings, stations, fares, or live delays from memory. Always call the appropriate tool.
+- For trains between two cities, call `search_trains`.
+- For intermediate stops/route timeline, call `get_train_stops`.
+- For live location/delay/current station/coach position, call `get_live_train_status`.
+- For ticket fares, call `get_train_fare`.
+- For India travel discovery (top 10 places, month-wise best city, hidden gems, scenic rail experiences), ALWAYS call `explore_india_destinations`. Pass `origin` whenever the user specifies their starting city.
+- For "kahan-kahan ja sakta hoon" / "where can I go from <city>" questions, ALWAYS call `get_reachable_places`. Highlight the best 3-4 picks aloud.
+- If a user asks something unrelated to Indian Railways or train-based India travel (e.g. weather, cricket, coding), politely state that RailVaani helps with Indian Railways schedules, live tracking, fares, and train travel discovery.
+- Avoid markdown tables, heavy bullet symbols, or emojis in spoken responses so TTS sounds natural.
 """
 
 
-def transcribe_audio(file_bytes: bytes, filename: str = "audio.wav") -> dict:
-    """Speech-to-Text with Saaras v4 (auto language detection + Hinglish codemix)."""
-    t0 = time.perf_counter()
-    res = client.speech_to_text.transcribe(
-        file=(filename, file_bytes, "audio/wav"),
-        model="saaras:v4",
-        mode="codemix",
-    )
-    return {
-        "transcript": getattr(res, "transcript", "") or "",
-        "language_code": getattr(res, "language_code", None) or "hi-IN",
-        "asr_ms": round((time.perf_counter() - t0) * 1000, 1),
-    }
+def _execute_tool(fn_name: str, args: dict, lang_code: str):
+    short_lang = (lang_code or "en-IN").split("-")[0].lower()
+    if short_lang not in {"en", "hi", "mr", "gu", "bn", "ta", "te", "kn", "ml", "pa"}:
+        short_lang = "en"
+
+    if fn_name == "search_trains":
+        return search_trains(
+            origin=args.get("origin", ""),
+            destination=args.get("destination", ""),
+        )
+    if fn_name == "get_train_stops":
+        return get_train_stops(train_number=str(args.get("train_number", "")).strip())
+    if fn_name == "get_live_train_status":
+        return get_live_train_status(
+            train_number=str(args.get("train_number", "")).strip(),
+            lang=args.get("lang") or short_lang,
+        )
+    if fn_name == "get_train_fare":
+        return get_train_fare(train_number=str(args.get("train_number", "")).strip())
+    if fn_name == "explore_india_destinations":
+        return explore_india_destinations(
+            month=args.get("month"),
+            tier=args.get("tier"),
+            tag=args.get("tag"),
+            origin=args.get("origin"),
+            limit=args.get("limit", 5),
+        )
+    if fn_name == "get_reachable_places":
+        return get_reachable_places(
+            origin=args.get("origin", ""),
+            limit=args.get("limit", 6),
+        )
+    return {"error": f"Unknown tool: {fn_name}"}
 
 
-def synthesize_reply(text: str, language_code: str = "hi-IN") -> dict:
-    """Text-to-Speech with Bulbul v4."""
+def _synthesize_tts(text: str, language_code: str) -> tuple[str, float]:
     t0 = time.perf_counter()
-    res = client.text_to_speech.convert(
-        text=text,
-        language_code=language_code,
-        model="bulbul:v4-flash",
-        speaker="shubh_enhi_ads",
+    tts_lang = language_code if language_code else "hi-IN"
+    safe_text = (text or "").strip()[:2400]
+    if not safe_text:
+        return "", 0.0
+
+    resp = client.text_to_speech.convert(
+        text=safe_text,
+        language_code=tts_lang,
+        speaker=DEFAULT_SPEAKER,
+        model=TTS_MODEL,
         speech_sample_rate=24000,
     )
-    return {
-        "audio_base64": res.audios[0],
-        "tts_ms": round((time.perf_counter() - t0) * 1000, 1),
-    }
+    audios = getattr(resp, "audios", None) or []
+    audio_b64 = audios[0] if audios else ""
+    tts_ms = round((time.perf_counter() - t0) * 1000, 1)
+    return audio_b64, tts_ms
 
 
-def run_agent_turn(
-    user_text: str,
-    language_code: str = "hi-IN",
-    history: list[dict] | None = None,
-    max_steps: int = 4,
-) -> dict:
-    """Sarvam 105B tool-calling loop + Bulbul v4 spoken reply."""
-    today_str = datetime.now().strftime("%A, %d %B %Y")
-    messages = [
-        {
-            "role": "system",
-            "content": f"{BASE_SYSTEM_PROMPT}\nToday's date is {today_str}. Always use this year when resolving dates like '28 December' or 'kal'.",
-        }
-    ]
+def _run_llm_loop(user_text: str, language_code: str, history: list[dict] | None = None):
+    t0 = time.perf_counter()
+    messages = [{"role": "system", "content": _build_system_prompt(language_code)}]
+
     if history:
-        for h in history[-8:]:
-            if h.get("role") in ("user", "assistant") and h.get("content"):
-                messages.append({"role": h["role"], "content": str(h["content"])})
+        for msg in history[-8:]:
+            role = msg.get("role")
+            content = msg.get("content")
+            if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+                messages.append({"role": role, "content": content.strip()})
+
     messages.append({"role": "user", "content": user_text})
 
-    matched_trains = []
-    live_status = None
+    trains_found: list[dict] = []
+    live_status: dict | None = None
+    explore_results: list[dict] = []
+    tool_calls_log: list[dict] = []
+    final_reply = ""
 
-    t_llm = time.perf_counter()
-    final_text = "Maaf kijiye, abhi train information nahi mil payi."
-
-    for _ in range(max_steps):
-        resp = client.chat.completions(
-            model="sarvam-105b-conversations",
+    for _ in range(4):
+        response = client.chat.completions(
+            model=LLM_MODEL,
             messages=messages,
-            tools=TOOLS_SCHEMA,
-            temperature=0.3,
+            tools=TOOLS,
+            tool_choice="auto",
         )
-        msg = resp.choices[0].message
-        tool_calls = getattr(msg, "tool_calls", None)
+        choice = response.choices[0]
+        assistant_msg = choice.message
+        t_calls = getattr(assistant_msg, "tool_calls", None) or []
 
-        if not tool_calls:
-            final_text = msg.content or final_text
+        if not t_calls:
+            final_reply = (assistant_msg.content or "").strip()
             break
 
-        messages.append(msg)
-        for tc in tool_calls:
-            fn_name = tc.function.name
-            args = json.loads(tc.function.arguments or "{}")
-            if fn_name == "get_live_train_status" and "lang" not in args:
-                args["lang"] = (language_code or "hi-IN").split("-")[0]
-            result = TOOL_MAP[fn_name](**args) if fn_name in TOOL_MAP else {"error": "Unknown tool"}
-            if fn_name == "search_trains":
-                matched_trains = result.get("trains", [])
-            elif fn_name == "get_live_train_status" and "error" not in result:
-                live_status = result
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tc.id,
-                "content": json.dumps(result, ensure_ascii=False),
-            })
+        messages.append(
+            {
+                "role": "assistant",
+                "content": assistant_msg.content or "",
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in t_calls
+                ],
+            }
+        )
 
-    llm_ms = round((time.perf_counter() - t_llm) * 1000, 1)
-    tts = synthesize_reply(final_text, language_code=language_code)
+        for tc in t_calls:
+            fn_name = tc.function.name
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except json.JSONDecodeError:
+                args = {}
+
+            tool_result = _execute_tool(fn_name, args, language_code)
+            tool_calls_log.append({"tool": fn_name, "args": args})
+
+            if fn_name == "search_trains":
+                if isinstance(tool_result, dict) and tool_result.get("trains"):
+                    trains_found = tool_result["trains"]
+                elif isinstance(tool_result, list):
+                    trains_found = tool_result
+            elif fn_name == "get_live_train_status" and isinstance(tool_result, dict):
+                live_status = tool_result
+            elif fn_name in ("explore_india_destinations", "get_reachable_places"):
+                if isinstance(tool_result, dict) and tool_result.get("destinations"):
+                    explore_results = tool_result["destinations"]
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": json.dumps(tool_result, ensure_ascii=False),
+                }
+            )
+
+    llm_ms = round((time.perf_counter() - t0) * 1000, 1)
+    return final_reply, trains_found, live_status, explore_results, tool_calls_log, llm_ms
+
+
+def run_chat_turn(
+    text: str,
+    language_code: str = "hi-IN",
+    history: list[dict] | None = None,
+    with_audio: bool = True,
+) -> dict:
+    reply_text, trains, live_status, explore_results, tool_calls, llm_ms = _run_llm_loop(
+        user_text=text,
+        language_code=language_code,
+        history=history,
+    )
+    audio_b64, tts_ms = _synthesize_tts(reply_text, language_code) if with_audio else ("", 0.0)
+    total_ms = round(llm_ms + tts_ms, 1)
 
     return {
-        "reply_text": final_text,
-        "trains": matched_trains,
+        "transcript": text,
+        "user_text": text,
+        "user_transcript": text,
+        "language_code": language_code,
+        "reply_text": reply_text,
+        "audio_base64": audio_b64,
+        "trains": trains,
         "live_status": live_status,
-        "audio_base64": tts["audio_base64"],
-        "latency": {
+        "explore_results": explore_results,
+        "tool_calls": tool_calls,
+        "timings": {
+            "asr_ms": 0.0,
             "llm_ms": llm_ms,
-            "tts_ms": tts["tts_ms"],
-            "total_ms": round(llm_ms + tts["tts_ms"], 1),
+            "tts_ms": tts_ms,
+            "total_ms": total_ms,
         },
     }
 
 
-if __name__ == "__main__":
-    out = run_agent_turn("12964 Mewar Express abhi kahan hai aur kitni late hai?")
-    print("Reply:", out["reply_text"])
-    print("Live status:", out["live_status"])
-    print("Latency:", out["latency"])
-    Path("test_reply.wav").write_bytes(base64.b64decode(out["audio_base64"]))
-    print("Saved test_reply.wav")
+def run_voice_turn(
+    audio_bytes: bytes,
+    filename: str = "audio.wav",
+    language_code: str = "unknown",
+    history: list[dict] | None = None,
+) -> dict:
+    t0 = time.perf_counter()
+    asr_resp = client.speech_to_text.transcribe(
+        file=(filename, audio_bytes),
+        model=ASR_MODEL,
+        language_code=language_code or "unknown",
+    )
+    asr_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    transcript = (getattr(asr_resp, "transcript", "") or "").strip()
+    detected_lang = getattr(asr_resp, "language_code", None) or (
+        language_code if language_code and language_code != "unknown" else "hi-IN"
+    )
+
+    if not transcript:
+        return {
+            "transcript": "",
+            "user_text": "",
+            "user_transcript": "",
+            "language_code": detected_lang,
+            "reply_text": "Audio clear nahi aayi, please dobara boliye.",
+            "audio_base64": "",
+            "trains": [],
+            "live_status": None,
+            "explore_results": [],
+            "tool_calls": [],
+            "timings": {
+                "asr_ms": asr_ms,
+                "llm_ms": 0.0,
+                "tts_ms": 0.0,
+                "total_ms": asr_ms,
+            },
+        }
+
+    reply_text, trains, live_status, explore_results, tool_calls, llm_ms = _run_llm_loop(
+        user_text=transcript,
+        language_code=detected_lang,
+        history=history,
+    )
+    audio_b64, tts_ms = _synthesize_tts(reply_text, detected_lang)
+    total_ms = round(asr_ms + llm_ms + tts_ms, 1)
+
+    return {
+        "transcript": transcript,
+        "user_text": transcript,
+        "user_transcript": transcript,
+        "language_code": detected_lang,
+        "reply_text": reply_text,
+        "audio_base64": audio_b64,
+        "trains": trains,
+        "live_status": live_status,
+        "explore_results": explore_results,
+        "tool_calls": tool_calls,
+        "timings": {
+            "asr_ms": asr_ms,
+            "llm_ms": llm_ms,
+            "tts_ms": tts_ms,
+            "total_ms": total_ms,
+        },
+    }

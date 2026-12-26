@@ -1,62 +1,92 @@
 import json
 import os
 import sqlite3
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from pathlib import Path
+from typing import Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from services.agent_pipeline import run_agent_turn, transcribe_audio
-from services.train_tools import DB_PATH
 
-app = FastAPI(title="RailVaani API", version="0.2.0")
+from services.agent_pipeline import run_chat_turn, run_voice_turn
+from services.train_tools import DB_PATH, explore_india_destinations, get_reachable_places
 
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
+
+app = FastAPI(title="RailVaani API", version="1.1.0")
+
+# Allow localhost during dev + your Vercel URL in production via FRONTEND_ORIGIN
+raw_origins = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+allowed_origins = [o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()]
+if "http://localhost:3000" not in allowed_origins:
+    allowed_origins.append("http://localhost:3000")
+if "http://127.0.0.1:3000" not in allowed_origins:
+    allowed_origins.append("http://127.0.0.1:3000")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_ORIGIN, "http://localhost:3000"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-class ChatRequest(BaseModel):
-    message: str
-    language_code: str = "hi-IN"
-    history: list[dict] = []
+class ChatTurnRequest(BaseModel):
+    text: Optional[str] = None
+    message: Optional[str] = None
+    language_code: Optional[str] = None
+    language: Optional[str] = None
+    history: Optional[list[dict]] = None
+    with_audio: bool = True
 
 
 @app.get("/health")
-def health():
+def health_check():
     return {
         "status": "ok",
-        "products": ["saaras:v4", "sarvam-105b-conversations", "bulbul:v4-flash"],
+        "service": "RailVaani API",
+        "db_exists": Path(DB_PATH).exists(),
     }
 
 
 @app.post("/api/chat-turn")
-def chat_turn(req: ChatRequest):
+def chat_turn(req: ChatTurnRequest):
+    user_text = (req.text or req.message or "").strip()
+    if not user_text:
+        raise HTTPException(status_code=400, detail="Message text cannot be empty.")
+
+    lang_code = (req.language_code or req.language or "hi-IN").strip()
+
     try:
-        out = run_agent_turn(
-            req.message,
-            language_code=req.language_code,
-            history=req.history,
+        return run_chat_turn(
+            text=user_text,
+            language_code=lang_code,
+            history=req.history or [],
+            with_audio=req.with_audio,
         )
-        return {
-            "user_transcript": req.message,
-            "detected_language": req.language_code,
-            **out,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Chat pipeline error: {exc}")
 
 
 @app.post("/api/voice-turn")
-async def voice_turn(file: UploadFile = File(...), history: str = Form("[]")):
+async def voice_turn(
+    audio: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
+    language_code: Optional[str] = Form(None),
+    language: Optional[str] = Form(None),
+    history: str = Form("[]"),
+):
     try:
-        audio_bytes = await file.read()
-        stt = transcribe_audio(audio_bytes, filename=file.filename or "voice.webm")
-        if not stt["transcript"].strip():
-            raise HTTPException(status_code=400, detail="Could not hear speech clearly.")
+        upload = audio or file
+        if upload is None:
+            raise HTTPException(status_code=400, detail="No audio file uploaded.")
+
+        audio_bytes = await upload.read()
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
 
         try:
             parsed_history = json.loads(history) if history else []
@@ -65,58 +95,110 @@ async def voice_turn(file: UploadFile = File(...), history: str = Form("[]")):
         except json.JSONDecodeError:
             parsed_history = []
 
-        out = run_agent_turn(
-            stt["transcript"],
-            language_code=stt["language_code"],
+        lang_code = (language_code or language or "unknown").strip()
+
+        return run_voice_turn(
+            audio_bytes=audio_bytes,
+            filename=upload.filename or "recording.wav",
+            language_code=lang_code,
             history=parsed_history,
         )
-        out["latency"]["asr_ms"] = stt["asr_ms"]
-        out["latency"]["total_ms"] = round(stt["asr_ms"] + out["latency"]["total_ms"], 1)
-
-        return {
-            "user_transcript": stt["transcript"],
-            "detected_language": stt["language_code"],
-            **out,
-        }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Voice pipeline error: {exc}")
+
+
+@app.get("/api/explore")
+def explore_endpoint(
+    month: Optional[int] = Query(None, ge=1, le=12),
+    tier: Optional[str] = Query(None),
+    tag: Optional[str] = Query(None),
+    origin: Optional[str] = Query(None),
+    limit: int = Query(10, ge=1, le=12),
+):
+    """Direct, zero-credit endpoint for Explore India cards."""
+    if origin and not any([month, tier, tag]):
+        return get_reachable_places(origin=origin, limit=limit)
+    return explore_india_destinations(
+        month=month,
+        tier=tier,
+        tag=tag,
+        origin=origin,
+        limit=limit,
+    )
 
 
 @app.get("/api/train/{train_number}/route")
 def get_train_route(train_number: str):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.row_factory = sqlite3.Row
-        train = conn.execute(
-            "SELECT train_number, train_name, type, running_days, distance_km FROM trains WHERE train_number = ?",
-            (train_number.strip(),),
-        ).fetchone()
-        if not train:
-            raise HTTPException(status_code=404, detail="Train not found")
+    train_no = train_number.strip()
+    if not train_no:
+        raise HTTPException(status_code=400, detail="Invalid train number.")
 
-        rows = conn.execute(
-            """SELECT s.sequence, s.station_code, s.station_name,
-                      s.arrival_time, s.departure_time, s.journey_day,
-                      st.lat, st.lon, st.state
-               FROM stops s
-               LEFT JOIN stations st ON s.station_code = st.code
-               WHERE s.train_number = ?
-               ORDER BY s.journey_day ASC, CAST(s.sequence AS INTEGER) ASC""",
-            (train_number.strip(),),
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        train_row = conn.execute(
+            """
+            SELECT train_number, train_name, type, source_code, dest_code, distance_km, running_days
+            FROM trains
+            WHERE train_number = ?
+            """,
+            (train_no,),
+        ).fetchone()
+
+        if not train_row:
+            raise HTTPException(status_code=404, detail=f"Train {train_no} not found.")
+
+        stop_rows = conn.execute(
+            """
+            SELECT
+                s.station_code,
+                COALESCE(st.name, s.station_name, s.station_code) AS station_name,
+                st.state,
+                st.lat,
+                st.lon,
+                s.arrival_time,
+                s.departure_time,
+                s.journey_day,
+                s.sequence,
+                s.distance
+            FROM stops s
+            LEFT JOIN stations st ON st.code = s.station_code
+            WHERE s.train_number = ?
+            ORDER BY CAST(s.journey_day AS INTEGER) ASC, CAST(s.sequence AS INTEGER) ASC
+            """,
+            (train_no,),
         ).fetchall()
 
-    # Deduplicate station rows if raw schedule data repeats a station
-    stops = []
-    seen_codes = set()
-    for r in rows:
-        code = r["station_code"]
-        if code in seen_codes:
-            continue
-        seen_codes.add(code)
-        stops.append(dict(r))
+        seen = set()
+        stops = []
+        for r in stop_rows:
+            key = (r["station_code"], r["journey_day"], r["arrival_time"], r["departure_time"])
+            if key in seen:
+                continue
+            seen.add(key)
+            stops.append(
+                {
+                    "station_code": r["station_code"],
+                    "station_name": r["station_name"],
+                    "state": r["state"],
+                    "lat": r["lat"],
+                    "lon": r["lon"],
+                    "arrival": r["arrival_time"],
+                    "departure": r["departure_time"],
+                    "arrival_time": r["arrival_time"],
+                    "departure_time": r["departure_time"],
+                    "journey_day": r["journey_day"],
+                    "sequence": r["sequence"],
+                    "distance": r["distance"],
+                }
+            ) 
 
-    return {
-        "train": dict(train),
-        "stops": stops,
-    }
+        return {
+            "train": dict(train_row),
+            "total_stops": len(stops),
+            "stops": stops,
+        }
+    finally:
+        conn.close()
