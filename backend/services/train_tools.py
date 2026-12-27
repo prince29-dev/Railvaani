@@ -1,10 +1,12 @@
+import json
+import math
 import sqlite3
 from pathlib import Path
-import json
-from pathlib import Path
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "railvaani.db"
+from typing import Any
 
-# Common city aliases so natural speech works cleanly
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "railvaani.db"
+EXPLORE_PATH = Path(__file__).resolve().parent.parent / "data" / "explore_india.json"
+
 CITY_ALIASES = {
     "delhi": ["NDLS", "DEE", "NZM", "DLI", "ANVT"],
     "new delhi": ["NDLS", "DEE", "NZM", "DLI"],
@@ -15,6 +17,11 @@ CITY_ALIASES = {
     "jodhpur": ["JU"],
     "kota": ["KOTA"],
     "ahmedabad": ["ADI"],
+    "bhopal": ["BPL", "RKMP"],
+    "indore": ["INDB"],
+    "ratlam": ["RTM"],
+    "ujjain": ["UJN"],
+    "pune": ["PUNE"],
     "bangalore": ["SBC", "YPR", "SMVB"],
     "bengaluru": ["SBC", "YPR", "SMVB"],
     "kolkata": ["HWH", "SDAH", "KOAA"],
@@ -22,11 +29,55 @@ CITY_ALIASES = {
     "hyderabad": ["SC", "HYB", "KCG"],
 }
 
+MONTH_NAMES = {
+    1: "January", 2: "February", 3: "March", 4: "April",
+    5: "May", 6: "June", 7: "July", 8: "August",
+    9: "September", 10: "October", 11: "November", 12: "December",
+}
+
 
 def _get_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two lat/lon points in km."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _time_to_minutes(t: str | None) -> int | None:
+    """Parse 'HH:MM' or 'HH:MM:SS' into minutes since midnight."""
+    if not t:
+        return None
+    s = str(t).strip()
+    if s in ("", "-", "--", "Source", "Destination", "First", "Last", "NULL"):
+        return None
+    parts = s.split(":")
+    if len(parts) < 2:
+        return None
+    try:
+        hh, mm = int(parts[0]), int(parts[1])
+        if 0 <= hh < 24 and 0 <= mm < 60:
+            return hh * 60 + mm
+    except ValueError:
+        return None
+    return None
+
+
+def _buffer_status(buffer_mins: int) -> str:
+    """China 12306 inspired buffer-aware transfer classification."""
+    if buffer_mins < 35:
+        return "RISKY"
+    if buffer_mins < 60:
+        return "TIGHT"
+    return "SAFE"
 
 
 def resolve_station_codes(query: str, max_results: int = 6) -> list[str]:
@@ -38,14 +89,12 @@ def resolve_station_codes(query: str, max_results: int = 6) -> list[str]:
         return CITY_ALIASES[key]
 
     with _get_conn() as conn:
-        # Exact station code match
         row = conn.execute(
             "SELECT code FROM stations WHERE UPPER(code) = UPPER(?)", (q,)
         ).fetchone()
         if row:
             return [row["code"]]
 
-        # Fallback: partial name match
         rows = conn.execute(
             "SELECT code FROM stations WHERE LOWER(name) LIKE ? LIMIT ?",
             (f"%{key}%", max_results),
@@ -140,20 +189,6 @@ def get_train_stops(train_number: str) -> dict:
     return {"train": dict(train), "stops": [dict(s) for s in stops]}
 
 
-if __name__ == "__main__":
-    import json
-    print(json.dumps(search_trains("Udaipur", "Delhi"), indent=2))
-
-
-EXPLORE_PATH = Path(__file__).resolve().parent.parent / "data" / "explore_india.json"
-
-MONTH_NAMES = {
-    1: "January", 2: "February", 3: "March", 4: "April",
-    5: "May", 6: "June", 7: "July", 8: "August",
-    9: "September", 10: "October", 11: "November", 12: "December",
-}
-
-
 def _load_explore_data() -> list[dict]:
     with open(EXPLORE_PATH, "r", encoding="utf-8-sig") as f:
         return json.load(f)
@@ -166,9 +201,6 @@ def explore_india_destinations(
     origin: str | None = None,
     limit: int = 10,
 ) -> dict:
-    """Filter curated India destinations by month, tier (top_10/hidden_gem), or tag.
-    If origin is provided, attaches real direct trains from railvaani.db.
-    """
     data = _load_explore_data()
     filtered = data
 
@@ -223,7 +255,6 @@ def explore_india_destinations(
 
 
 def get_reachable_places(origin: str, limit: int = 10) -> dict:
-    """Find curated tourist destinations directly reachable by train from origin."""
     origin_codes = resolve_station_codes(origin)
     if not origin_codes:
         return {"origin": origin, "error": f"No station found for '{origin}'", "destinations": []}
@@ -255,11 +286,8 @@ def get_reachable_places(origin: str, limit: int = 10) -> dict:
         LIMIT ?
     """
 
-    conn = sqlite3.connect(DB_PATH)
-    try:
+    with _get_conn() as conn:
         rows = conn.execute(query, (*origin_codes, *target_codes, int(limit))).fetchall()
-    finally:
-        conn.close()
 
     reachable = []
     for dest_code, count, sample_train in rows:
@@ -281,3 +309,215 @@ def get_reachable_places(origin: str, limit: int = 10) -> dict:
         "count": len(reachable),
         "destinations": reachable,
     }
+
+
+def _find_corridor_hubs(
+    conn: sqlite3.Connection,
+    origin_codes: list[str],
+    dest_codes: list[str],
+    max_detour_ratio: float = 1.45,
+) -> tuple[list[str], dict[str, tuple[float, float]]]:
+    """Find valid hub stations along the real geographic corridor using Haversine distance."""
+    o_ph = ",".join("?" for _ in origin_codes)
+    d_ph = ",".join("?" for _ in dest_codes)
+
+    coords: dict[str, tuple[float, float]] = {}
+    for row in conn.execute(
+        f"SELECT code, lat, lon FROM stations WHERE code IN ({o_ph},{d_ph}) AND lat IS NOT NULL AND lon IS NOT NULL",
+        (*origin_codes, *dest_codes),
+    ).fetchall():
+        coords[row["code"]] = (float(row["lat"]), float(row["lon"]))
+
+    origin_pts = [coords[c] for c in origin_codes if c in coords]
+    dest_pts = [coords[c] for c in dest_codes if c in coords]
+    if not origin_pts or not dest_pts:
+        return [], coords
+
+    o_lat, o_lon = origin_pts[0]
+    d_lat, d_lon = dest_pts[0]
+    direct_km = _haversine_km(o_lat, o_lon, d_lat, d_lon)
+    max_route_km = max(direct_km * max_detour_ratio, direct_km + 120.0)
+
+    # Bounding box pre-filter in SQL so scan stays lightning fast
+    pad = max(1.5, direct_km / 180.0)
+    min_lat, max_lat = min(o_lat, d_lat) - pad, max(o_lat, d_lat) + pad
+    min_lon, max_lon = min(o_lon, d_lon) - pad, max(o_lon, d_lon) + pad
+
+    excluded = set(origin_codes + dest_codes)
+    hub_candidates = []
+    for row in conn.execute(
+        """SELECT code, lat, lon FROM stations
+           WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+             AND lat IS NOT NULL AND lon IS NOT NULL""",
+        (min_lat, max_lat, min_lon, max_lon),
+    ).fetchall():
+        code = row["code"]
+        if code in excluded:
+            continue
+        h_lat, h_lon = float(row["lat"]), float(row["lon"])
+        leg1 = _haversine_km(o_lat, o_lon, h_lat, h_lon)
+        leg2 = _haversine_km(h_lat, h_lon, d_lat, d_lon)
+        if leg1 >= 30 and leg2 >= 30 and (leg1 + leg2) <= max_route_km:
+            coords[code] = (h_lat, h_lon)
+            hub_candidates.append(code)
+
+    return hub_candidates, coords
+
+
+def find_connecting_trains(
+    origin: str,
+    destination: str,
+    min_buffer_mins: int = 35,
+    max_buffer_mins: int = 360,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """
+    Find 2-leg connecting train journeys (origin -> hub -> destination)
+    filtered along the real geographic corridor (Haversine <= 1.45x direct distance)
+    and ranked by shortest route + buffer-aware safety (SAFE / TIGHT / RISKY).
+    """
+    origin_codes = resolve_station_codes(origin)
+    dest_codes = resolve_station_codes(destination)
+
+    if not origin_codes or not dest_codes:
+        return {
+            "origin": origin,
+            "destination": destination,
+            "error": "Could not resolve origin or destination station.",
+            "connections": [],
+        }
+
+    with _get_conn() as conn:
+        corridor_hubs, coords = _find_corridor_hubs(conn, origin_codes, dest_codes)
+        if not corridor_hubs:
+            return {
+                "origin": origin,
+                "destination": destination,
+                "matched_from_codes": origin_codes,
+                "matched_to_codes": dest_codes,
+                "count": 0,
+                "connections": [],
+            }
+
+        o_ph = ",".join("?" for _ in origin_codes)
+        d_ph = ",".join("?" for _ in dest_codes)
+        h_ph = ",".join("?" for _ in corridor_hubs)
+
+        sql = f"""
+            SELECT
+                a.train_number   AS l1_train,
+                t1.train_name    AS l1_name,
+                t1.type          AS l1_type,
+                a.station_code   AS origin_code,
+                a.departure_time AS l1_dep,
+                b.station_code   AS hub_code,
+                b.station_name   AS hub_name,
+                b.arrival_time   AS l1_arr,
+
+                c.train_number   AS l2_train,
+                t2.train_name    AS l2_name,
+                t2.type          AS l2_type,
+                c.departure_time AS l2_dep,
+                d.station_code   AS dest_code,
+                d.arrival_time   AS l2_arr
+            FROM stops a
+            JOIN stops b
+              ON a.train_number = b.train_number
+             AND a.sequence < b.sequence
+            JOIN stops c
+              ON b.station_code = c.station_code
+             AND a.train_number != c.train_number
+            JOIN stops d
+              ON c.train_number = d.train_number
+             AND c.sequence < d.sequence
+            JOIN trains t1 ON t1.train_number = a.train_number
+            JOIN trains t2 ON t2.train_number = c.train_number
+            WHERE a.station_code IN ({o_ph})
+              AND d.station_code IN ({d_ph})
+              AND b.station_code IN ({h_ph})
+              AND a.departure_time IS NOT NULL AND a.departure_time != ''
+              AND b.arrival_time   IS NOT NULL AND b.arrival_time   != ''
+              AND c.departure_time IS NOT NULL AND c.departure_time != ''
+              AND d.arrival_time   IS NOT NULL AND d.arrival_time   != ''
+            LIMIT 2500
+        """
+
+        rows = conn.execute(sql, (*origin_codes, *dest_codes, *corridor_hubs)).fetchall()
+
+    seen: set[tuple[str, str, str]] = set()
+    results: list[dict[str, Any]] = []
+
+    for r in rows:
+        key = (r["l1_train"], r["hub_code"], r["l2_train"])
+        if key in seen:
+            continue
+
+        arr_m = _time_to_minutes(r["l1_arr"])
+        dep_m = _time_to_minutes(r["l2_dep"])
+        if arr_m is None or dep_m is None:
+            continue
+
+        buffer_mins = dep_m - arr_m
+        if buffer_mins < 0:
+            buffer_mins += 1440
+
+        if buffer_mins < min_buffer_mins or buffer_mins > max_buffer_mins:
+            continue
+
+        o_pt = coords.get(r["origin_code"])
+        h_pt = coords.get(r["hub_code"])
+        d_pt = coords.get(r["dest_code"])
+        leg1_km = round(_haversine_km(o_pt[0], o_pt[1], h_pt[0], h_pt[1]), 1) if (o_pt and h_pt) else None
+        leg2_km = round(_haversine_km(h_pt[0], h_pt[1], d_pt[0], d_pt[1]), 1) if (h_pt and d_pt) else None
+        total_km = round((leg1_km or 0) + (leg2_km or 0), 1) if (leg1_km and leg2_km) else None
+
+        seen.add(key)
+        results.append({
+            "hub_code": r["hub_code"],
+            "hub_name": r["hub_name"],
+            "total_air_km": total_km,
+            "buffer_mins": buffer_mins,
+            "transfer_status": _buffer_status(buffer_mins),
+            "leg1": {
+                "train_number": r["l1_train"],
+                "train_name": r["l1_name"],
+                "type": r["l1_type"],
+                "from_code": r["origin_code"],
+                "to_code": r["hub_code"],
+                "departure": r["l1_dep"],
+                "arrival": r["l1_arr"],
+                "est_km": leg1_km,
+            },
+            "leg2": {
+                "train_number": r["l2_train"],
+                "train_name": r["l2_name"],
+                "type": r["l2_type"],
+                "from_code": r["hub_code"],
+                "to_code": r["dest_code"],
+                "departure": r["l2_dep"],
+                "arrival": r["l2_arr"],
+                "est_km": leg2_km,
+            },
+        })
+
+    status_rank = {"SAFE": 0, "TIGHT": 1, "RISKY": 2}
+    results.sort(
+        key=lambda x: (
+            x["total_air_km"] if x["total_air_km"] is not None else 99999,
+            status_rank[x["transfer_status"]],
+            x["buffer_mins"],
+        )
+    )
+
+    return {
+        "origin": origin,
+        "destination": destination,
+        "matched_from_codes": origin_codes,
+        "matched_to_codes": dest_codes,
+        "count": min(len(results), limit),
+        "connections": results[:limit],
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(find_connecting_trains("Udaipur", "Bhopal"), indent=2))

@@ -10,6 +10,7 @@ from sarvamai import SarvamAI
 from services.railradar_client import get_live_train_status, get_train_fare
 from services.train_tools import (
     explore_india_destinations,
+    find_connecting_trains,
     get_reachable_places,
     get_train_stops,
     search_trains,
@@ -46,6 +47,36 @@ TOOLS = [
                     "destination": {
                         "type": "string",
                         "description": "Destination city or station code (e.g. Mumbai, BCT, Bengaluru).",
+                    },
+                },
+                "required": ["origin", "destination"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_connecting_trains",
+            "description": (
+                "Find 2-leg connecting train journeys (origin -> hub -> destination) "
+                "filtered along the real geographic corridor with buffer-aware transfer "
+                "safety badges (SAFE / TIGHT / RISKY). Use whenever no direct train exists, "
+                "direct trains are waitlisted/limited, or the user asks for connecting/split/break journeys."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "origin": {
+                        "type": "string",
+                        "description": "Origin city or station code (e.g. Udaipur, UDZ).",
+                    },
+                    "destination": {
+                        "type": "string",
+                        "description": "Destination city or station code (e.g. Bhopal, BPL).",
+                    },
+                    "min_buffer_mins": {
+                        "type": "integer",
+                        "description": "Minimum transfer wait time in minutes at the hub station (default 35).",
                     },
                 },
                 "required": ["origin", "destination"],
@@ -185,18 +216,22 @@ def _build_system_prompt(language_code: str) -> str:
     return f"""You are RailVaani, a warm, concise, voice-first Indian Railways assistant.
 Today's date is {today_str}.
 Respond in the user's language (detected/selected language code: {language_code}).
-Keep replies natural and spoken-friendly (typically 2-5 short sentences) because your reply will be read aloud via TTS.
+
+Voice brevity rule (important for fast TTS):
+- Keep every reply to 2-3 short, natural sentences (aim for under 55 words).
+- When listing trains or connections, speak aloud ONLY the top 2-3 best options with exact departure/arrival times, and briefly say the remaining options are shown on the screen cards.
 
 Strict grounding rules:
-- NEVER invent train numbers, timings, stations, fares, or live delays from memory. Always call the appropriate tool.
-- For trains between two cities, call `search_trains`.
+- NEVER invent train numbers, timings, stations, fares, transfer buffers, or live delays from memory. Always call the appropriate tool.
+- For direct trains between two cities, call `search_trains`.
+- If `search_trains` returns 0 trains OR the user asks for connecting, split, break, or alternate routes, call `find_connecting_trains`. Clearly mention the hub station, transfer wait time in minutes, and whether the transfer is SAFE or TIGHT.
 - For intermediate stops/route timeline, call `get_train_stops`.
 - For live location/delay/current station/coach position, call `get_live_train_status`.
 - For ticket fares, call `get_train_fare`.
 - For India travel discovery (top 10 places, month-wise best city, hidden gems, scenic rail experiences), ALWAYS call `explore_india_destinations`. Pass `origin` whenever the user specifies their starting city.
-- For "kahan-kahan ja sakta hoon" / "where can I go from <city>" questions, ALWAYS call `get_reachable_places`. Highlight the best 3-4 picks aloud.
+- For "kahan-kahan ja sakta hoon" / "where can I go from <city>" questions, ALWAYS call `get_reachable_places`. Highlight the best 3 picks aloud.
 - If a user asks something unrelated to Indian Railways or train-based India travel (e.g. weather, cricket, coding), politely state that RailVaani helps with Indian Railways schedules, live tracking, fares, and train travel discovery.
-- Avoid markdown tables, heavy bullet symbols, or emojis in spoken responses so TTS sounds natural.
+- Avoid markdown tables, heavy bullet symbols, or emojis so TTS sounds natural.
 """
 
 
@@ -209,6 +244,12 @@ def _execute_tool(fn_name: str, args: dict, lang_code: str):
         return search_trains(
             origin=args.get("origin", ""),
             destination=args.get("destination", ""),
+        )
+    if fn_name == "find_connecting_trains":
+        return find_connecting_trains(
+            origin=args.get("origin", ""),
+            destination=args.get("destination", ""),
+            min_buffer_mins=int(args.get("min_buffer_mins", 35) or 35),
         )
     if fn_name == "get_train_stops":
         return get_train_stops(train_number=str(args.get("train_number", "")).strip())
@@ -269,6 +310,7 @@ def _run_llm_loop(user_text: str, language_code: str, history: list[dict] | None
     messages.append({"role": "user", "content": user_text})
 
     trains_found: list[dict] = []
+    connections_found: list[dict] = []
     live_status: dict | None = None
     explore_results: list[dict] = []
     tool_calls_log: list[dict] = []
@@ -322,6 +364,9 @@ def _run_llm_loop(user_text: str, language_code: str, history: list[dict] | None
                     trains_found = tool_result["trains"]
                 elif isinstance(tool_result, list):
                     trains_found = tool_result
+            elif fn_name == "find_connecting_trains":
+                if isinstance(tool_result, dict) and tool_result.get("connections"):
+                    connections_found = tool_result["connections"]
             elif fn_name == "get_live_train_status" and isinstance(tool_result, dict):
                 live_status = tool_result
             elif fn_name in ("explore_india_destinations", "get_reachable_places"):
@@ -337,7 +382,15 @@ def _run_llm_loop(user_text: str, language_code: str, history: list[dict] | None
             )
 
     llm_ms = round((time.perf_counter() - t0) * 1000, 1)
-    return final_reply, trains_found, live_status, explore_results, tool_calls_log, llm_ms
+    return (
+        final_reply,
+        trains_found,
+        connections_found,
+        live_status,
+        explore_results,
+        tool_calls_log,
+        llm_ms,
+    )
 
 
 def run_chat_turn(
@@ -346,7 +399,15 @@ def run_chat_turn(
     history: list[dict] | None = None,
     with_audio: bool = True,
 ) -> dict:
-    reply_text, trains, live_status, explore_results, tool_calls, llm_ms = _run_llm_loop(
+    (
+        reply_text,
+        trains,
+        connections,
+        live_status,
+        explore_results,
+        tool_calls,
+        llm_ms,
+    ) = _run_llm_loop(
         user_text=text,
         language_code=language_code,
         history=history,
@@ -362,6 +423,7 @@ def run_chat_turn(
         "reply_text": reply_text,
         "audio_base64": audio_b64,
         "trains": trains,
+        "connections": connections,
         "live_status": live_status,
         "explore_results": explore_results,
         "tool_calls": tool_calls,
@@ -402,6 +464,7 @@ def run_voice_turn(
             "reply_text": "Audio clear nahi aayi, please dobara boliye.",
             "audio_base64": "",
             "trains": [],
+            "connections": [],
             "live_status": None,
             "explore_results": [],
             "tool_calls": [],
@@ -413,7 +476,15 @@ def run_voice_turn(
             },
         }
 
-    reply_text, trains, live_status, explore_results, tool_calls, llm_ms = _run_llm_loop(
+    (
+        reply_text,
+        trains,
+        connections,
+        live_status,
+        explore_results,
+        tool_calls,
+        llm_ms,
+    ) = _run_llm_loop(
         user_text=transcript,
         language_code=detected_lang,
         history=history,
@@ -429,6 +500,7 @@ def run_voice_turn(
         "reply_text": reply_text,
         "audio_base64": audio_b64,
         "trains": trains,
+        "connections": connections,
         "live_status": live_status,
         "explore_results": explore_results,
         "tool_calls": tool_calls,

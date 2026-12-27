@@ -10,12 +10,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from services.agent_pipeline import run_chat_turn, run_voice_turn
-from services.train_tools import DB_PATH, explore_india_destinations, get_reachable_places
+from services.train_tools import (
+    DB_PATH,
+    explore_india_destinations,
+    find_connecting_trains,
+    get_reachable_places,
+)
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=True)
 
-app = FastAPI(title="RailVaani API", version="1.2.0")
+APP_VERSION = "1.3.0"
+app = FastAPI(title="RailVaani API", version=APP_VERSION)
 
 # Allow localhost during dev + your Vercel URL in production via FRONTEND_ORIGIN
 raw_origins = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
@@ -48,6 +54,7 @@ def health_check():
     return {
         "status": "ok",
         "service": "RailVaani API",
+        "version": APP_VERSION,
         "db_exists": Path(DB_PATH).exists(),
     }
 
@@ -126,6 +133,22 @@ async def voice_turn(
             status_code=500,
             detail="Could not process voice right now. Please try a shorter clip or type your query.",
         )
+
+
+@app.get("/api/connecting")
+def connecting_endpoint(
+    origin: str = Query(..., min_length=2),
+    destination: str = Query(..., min_length=2),
+    min_buffer_mins: int = Query(35, ge=15, le=180),
+    limit: int = Query(5, ge=1, le=10),
+):
+    """Direct, zero-credit endpoint for Haversine-filtered connecting train tickets."""
+    return find_connecting_trains(
+        origin=origin,
+        destination=destination,
+        min_buffer_mins=min_buffer_mins,
+        limit=limit,
+    )
 
 
 @app.get("/api/explore")
