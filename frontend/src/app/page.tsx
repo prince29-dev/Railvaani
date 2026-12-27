@@ -2,765 +2,610 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import {
-  Clock,
-  Compass,
-  Globe,
-  Loader2,
-  MapPin,
-  Mic,
-  Plus,
-  Send,
-  Square,
-  TrainFront,
-  User,
-  Volume2,
-  Zap,
-} from "lucide-react";
+import { ChevronDown, Loader2, Map as MapIcon, Mic, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
 import StopTimeline from "@/components/StopTimeline";
 import type { LiveBadgeInfo, RouteStop } from "@/components/RouteMap";
 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), {
   ssr: false,
-  loading: () => (
-    <div className="flex h-full w-full items-center justify-center rounded-xl border border-zinc-800 bg-[#060a0d] text-xs text-zinc-500">
-      Loading RailRadar map...
-    </div>
-  ),
+  loading: () => <div className="grid h-full place-items-center text-xs text-emerald-200/60">Loading map…</div>,
 });
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const STORAGE_KEY = "railvaani_chat_v1";
 const MAX_RECORD_SECONDS = 25;
+const WAKING = "Waking up the RailVaani server — please wait ~15 seconds and try again.";
 
-const LANGUAGES = [
-  { code: "hi-IN", label: "हिन्दी" },
-  { code: "en-IN", label: "English" },
-  { code: "bn-IN", label: "বাংলা" },
-  { code: "ta-IN", label: "தமிழ்" },
-  { code: "te-IN", label: "తెలుగు" },
-  { code: "mr-IN", label: "मराठी" },
-  { code: "gu-IN", label: "ગુજરાતી" },
-  { code: "kn-IN", label: "ಕನ್ನಡ" },
-  { code: "ml-IN", label: "മലയാളം" },
-  { code: "pa-IN", label: "ਪੰਜਾਬੀ" },
-  { code: "od-IN", label: "ଓଡ଼ିଆ" },
+// code, native name, headline (two parts; the second is underlined), subhead
+const LANGS: [string, string, string, string, string][] = [
+  ["hi-IN", "हिन्दी", "बोलिए, कहाँ जाना है।", "रेल आपकी भाषा में।", "लाइव स्थिति, सीधी और बदलने वाली ट्रेनें, बस पूछिए।"],
+  ["en-IN", "English", "Say where you’re going.", "The railway answers.", "Live status, direct and connecting trains. Just ask."],
+  ["ta-IN", "தமிழ்", "எங்கே போக வேண்டும்?", "சொல்லுங்கள்.", "நேரலை நிலை, நேரடி மற்றும் இணைப்பு ரயில்கள்."],
+  ["bn-IN", "বাংলা", "কোথায় যাবেন?", "শুধু বলুন।", "লাইভ স্ট্যাটাস, সরাসরি ও সংযোগকারী ট্রেন।"],
+  ["mr-IN", "मराठी", "कुठे जायचं आहे?", "फक्त सांगा.", "लाइव्ह स्थिती, थेट आणि जोडणाऱ्या गाड्या."],
+  ["gu-IN", "ગુજરાતી", "ક્યાં જવું છે?", "બસ બોલો.", "લાઇવ સ્થિતિ, સીધી અને કનેક્ટિંગ ટ્રેનો."],
+  ["te-IN", "తెలుగు", "ఎక్కడికి వెళ్ళాలి?", "చెప్పండి.", "లైవ్ స్థితి, నేరుగా మరియు కనెక్టింగ్ రైళ్లు."],
+  ["kn-IN", "ಕನ್ನಡ", "ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು?", "ಹೇಳಿ.", "ಲೈವ್ ಸ್ಥಿತಿ, ನೇರ ಮತ್ತು ಸಂಪರ್ಕ ರೈಲುಗಳು."],
+  ["ml-IN", "മലയാളം", "എങ്ങോട്ടാണ് യാത്ര?", "പറയൂ.", "ലൈവ് നില, നേരിട്ടുള്ളതും കണക്ടിംഗ് ട്രെയിനുകളും."],
+  ["pa-IN", "ਪੰਜਾਬੀ", "ਕਿੱਥੇ ਜਾਣਾ ਹੈ?", "ਬੱਸ ਦੱਸੋ।", "ਲਾਈਵ ਸਥਿਤੀ, ਸਿੱਧੀਆਂ ਅਤੇ ਜੋੜਨ ਵਾਲੀਆਂ ਰੇਲਾਂ।"],
+  ["od-IN", "ଓଡ଼ିଆ", "କେଉଁଠାକୁ ଯିବେ?", "କେବଳ କୁହନ୍ତୁ।", "ଲାଇଭ୍ ସ୍ଥିତି, ସିଧାସଳଖ ଓ ସଂଯୋଗୀ ଟ୍ରେନ୍।"],
 ];
 
-const SAMPLE_PROMPTS = [
-  {
-    title: "12964 Live Status",
-    subtitle: "Real-time location & delay",
-    prompt: "12964 मेवाड़ एक्सप्रेस अभी कहाँ है और कितनी लेट है?",
-    lang: "hi-IN",
-  },
-  {
-    title: "Udaipur → Delhi",
-    subtitle: "Night trains from UDZ",
-    prompt: "Udaipur se Delhi jaane ke liye raat ki kaunsi train hai?",
-    lang: "hi-IN",
-  },
-  {
-    title: "Explore Hidden Gems",
-    subtitle: "Best offbeat rail trips in Dec",
-    prompt: "December mein ghoomne ke liye hidden gems kaunse hain?",
-    lang: "hi-IN",
-  },
-  {
-    title: "Chennai → Bengaluru",
-    subtitle: "தமிழ் query demo",
-    prompt: "சென்னையிலிருந்து பெங்களூரு செல்லும் ரயில்கள் எவை?",
-    lang: "ta-IN",
-  },
+const STEPS = [
+  ["Listen", "Saaras v4 ASR", "11 Indian languages, auto-detected, with a 25s mobile guard."],
+  ["Route and verify", "Local SQLite + Haversine", "8,990 stations, 5,208 trains and 416,637 stops, filtered to the travel corridor."],
+  ["Track live", "RailRadar", "GPS delay, platform and current station."],
+  ["Reason and ground", "Sarvam 105B + Sarvam Prism", "Zero hallucinated schedules: answers come from tool results."],
+  ["Speak back", "Bulbul v4 Flash TTS", "The top 2–3 trains, read aloud briefly."],
 ];
 
 interface TrainItem {
-  train_number: string;
-  train_name: string;
-  type: string;
-  from_code: string;
-  to_code: string;
-  departure: string;
-  arrival: string;
-  dep_day: number;
-  arr_day: number;
-  running_days: string;
+  train_number: string; train_name: string; type: string; from_code: string; to_code: string;
+  departure: string; arrival: string; dep_day: number; arr_day: number; running_days: string;
 }
-
+interface ConnectionLeg {
+  train_number: string; train_name: string; type: string; from_code: string; to_code: string;
+  departure: string; arrival: string; est_km?: number | null;
+}
+interface ConnectionItem {
+  hub_code: string; hub_name: string; total_air_km?: number | null; buffer_mins: number;
+  transfer_status: "SAFE" | "TIGHT" | "RISKY"; leg1: ConnectionLeg; leg2: ConnectionLeg;
+}
 interface ExploreItem {
-  name: string;
-  state: string;
-  station_code: string;
-  tier?: string;
-  experience?: string;
-  ideal_days?: number;
-  direct_trains?: number;
-  direct_train_count?: number;
-  sample_train?: string;
+  name: string; state: string; station_code: string; tier?: string; experience?: string;
+  ideal_days?: number; direct_trains?: number; direct_train_count?: number; sample_train?: string;
 }
-
-interface LatencyInfo {
-  asr_ms?: number;
-  llm_ms?: number;
-  tts_ms?: number;
-  total_ms?: number;
+interface LatencyInfo { asr_ms?: number; llm_ms?: number; tts_ms?: number; total_ms?: number }
+interface ToolCall { tool: string; args: Record<string, unknown> }
+interface TurnResponse {
+  reply_text: string; transcript?: string; user_transcript?: string; user_text?: string;
+  detected_language?: string; language_code?: string; trains?: TrainItem[]; connections?: ConnectionItem[];
+  explore_results?: ExploreItem[]; live_status?: LiveBadgeInfo | null; tool_calls?: ToolCall[];
+  timings?: LatencyInfo; latency?: LatencyInfo; audio_base64?: string;
 }
-
 interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  lang?: string;
-  trains?: TrainItem[];
-  explore?: ExploreItem[];
-  audioBase64?: string;
-  latency?: LatencyInfo;
+  id: string; role: "user" | "assistant"; text: string; lang?: string; trains?: TrainItem[];
+  connections?: ConnectionItem[]; explore?: ExploreItem[]; audioBase64?: string;
+  latency?: LatencyInfo; toolCalls?: ToolCall[];
 }
 
-function getTypeStyle(type?: string) {
-  const t = (type || "").toLowerCase();
-  if (t.includes("raj")) return "bg-amber-500/15 text-amber-300 ring-amber-500/30";
-  if (t.includes("drnt") || t.includes("duronto"))
-    return "bg-orange-500/15 text-orange-300 ring-orange-500/30";
-  if (t.includes("gr") || t.includes("garib"))
-    return "bg-sky-500/15 text-sky-300 ring-sky-500/30";
-  return "bg-zinc-800 text-zinc-300 ring-zinc-700";
-}
+// crypto.randomUUID is unavailable on plain-http LAN addresses (phone testing)
+const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+const hhmm = (t?: string) => t?.slice(0, 5) ?? "--:--";
+const STATUS = { SAFE: "bg-emerald-500 text-emerald-950", TIGHT: "bg-amber-500 text-amber-950", RISKY: "bg-red-500 text-white" };
 
-function formatErrorDetail(detail: unknown, fallback: string): string {
-  if (typeof detail === "string" && detail.trim()) return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    const first = detail[0];
-    if (typeof first === "object" && first !== null && "msg" in first) {
-      return String((first as { msg: unknown }).msg);
-    }
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new Error(WAKING);
   }
-  return fallback;
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) {
+    if (!data || [502, 503, 504].includes(res.status)) throw new Error(WAKING);
+    const d: unknown = data.detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) && d[0]?.msg ? String(d[0].msg) : "The server could not complete that request.");
+  }
+  return data as T;
 }
+
+const toReply = (d: TurnResponse): ChatMessage => ({
+  id: uid(), role: "assistant", text: d.reply_text, lang: d.detected_language || d.language_code,
+  trains: d.trains || [], connections: d.connections || [], explore: d.explore_results || [],
+  audioBase64: d.audio_base64, latency: d.latency || d.timings, toolCalls: d.tool_calls || [],
+});
 
 export default function RailVaaniPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [language, setLanguage] = useState("hi-IN");
-  const [loading, setLoading] = useState(false);
+  const [stages, setStages] = useState<string[] | null>(null);
+  const [stage, setStage] = useState(0);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
-
-  const [selectedTrain, setSelectedTrain] = useState<string>("");
-  const [routeLabel, setRouteLabel] = useState<string>("");
+  const [selectedTrain, setSelectedTrain] = useState("");
+  const [routeLabel, setRouteLabel] = useState("");
   const [routeStops, setRouteStops] = useState<RouteStop[]>([]);
   const [liveInfo, setLiveInfo] = useState<LiveBadgeInfo | null>(null);
   const [loadingRoute, setLoadingRoute] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const routeRequest = useRef(0);
+
+  const loading = stages !== null;
+  const busy = loading || recording;
+  const lang = LANGS.find((l) => l[0] === language) ?? LANGS[1];
+  const started = messages.length > 0 || loading;
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (Array.isArray(saved.messages)) setMessages(saved.messages);
-        if (typeof saved.language === "string") setLanguage(saved.language);
-        if (typeof saved.selectedTrain === "string" && saved.selectedTrain) {
-          loadTrainRoute(saved.selectedTrain);
-        }
-      }
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (Array.isArray(saved?.messages)) setMessages(saved.messages);
+      if (typeof saved?.language === "string") setLanguage(saved.language);
+      if (saved?.selectedTrain) void loadTrainRoute(saved.selectedTrain);
     } catch {
       // ignore corrupted storage
-    } finally {
-      setHydrated(true);
     }
+    setHydrated(true);
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setWide(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      clearRecordingTimers();
+      const r = mediaRecorderRef.current;
+      if (r?.state === "recording") {
+        r.onstop = null;
+        r.stream.getTracks().forEach((t) => t.stop());
+      }
+      audioRef.current?.pause();
+    };
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const slimMessages = messages.map(({ audioBase64: _skip, ...rest }) => rest);
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ messages: slimMessages, language, selectedTrain })
-      );
+      const slim = messages.map(({ audioBase64: _audio, ...rest }) => rest);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ messages: slim, language, selectedTrain }));
     } catch {
       // ignore quota errors
     }
   }, [messages, language, selectedTrain, hydrated]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+    if (started) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading, started]);
 
   useEffect(() => {
-    return () => {
-      clearRecordingTimers();
-    };
-  }, []);
+    setStage(0);
+    if (!stages) return;
+    const id = setInterval(() => setStage((s) => Math.min(s + 1, stages.length - 1)), 1500);
+    return () => clearInterval(id);
+  }, [stages]);
 
   function clearRecordingTimers() {
-    if (autoStopTimerRef.current) {
-      clearTimeout(autoStopTimerRef.current);
-      autoStopTimerRef.current = null;
-    }
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
+    if (autoStopTimerRef.current) clearTimeout(autoStopTimerRef.current);
+    if (countdownRef.current) clearInterval(countdownRef.current);
+    autoStopTimerRef.current = countdownRef.current = null;
     setRecordSeconds(0);
   }
 
-  function buildHistory() {
-    return messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
-  }
+  const history = () => messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
 
-  async function loadTrainRoute(trainNumber: string, fallbackName?: string) {
+  async function loadTrainRoute(trainNumber: string, fallbackName = "") {
+    const request = ++routeRequest.current;
     setSelectedTrain(trainNumber);
     setLoadingRoute(true);
     try {
-      const res = await fetch(`${API_URL}/api/train/${trainNumber}/route`);
-      if (!res.ok) throw new Error("Route not found");
-      const data = await res.json();
-      setRouteStops(data.stops || []);
-      const t = data.train;
-      setRouteLabel(
-        t ? `${t.train_number} · ${t.train_name}` : `${trainNumber} ${fallbackName || ""}`
+      const data = await api<{ train?: { train_number: string; train_name: string }; stops?: RouteStop[] }>(
+        `/api/train/${encodeURIComponent(trainNumber)}/route`
       );
+      if (request !== routeRequest.current) return;
+      setRouteStops(data.stops || []);
+      setRouteLabel(data.train ? `${data.train.train_number} · ${data.train.train_name}` : `${trainNumber} ${fallbackName}`);
     } catch {
-      setError(`Could not load route map for train ${trainNumber}.`);
+      if (request !== routeRequest.current) return;
+      setRouteStops([]);
+      setRouteLabel("");
+      setError(`Could not load the route for train ${trainNumber}. Tap the train to retry.`);
     } finally {
-      setLoadingRoute(false);
+      if (request === routeRequest.current) setLoadingRoute(false);
     }
+  }
+
+  function showRoute(num: string, name: string) {
+    setLiveInfo(null);
+    setMapOpen(true);
+    void loadTrainRoute(num, name);
   }
 
   function playAudio(b64?: string) {
     if (!b64) return;
-    if (audioRef.current) audioRef.current.pause();
-    const audio = new Audio(`data:audio/wav;base64,${b64}`);
-    audioRef.current = audio;
-    audio.play().catch(() => {});
+    audioRef.current?.pause();
+    audioRef.current = new Audio(`data:audio/wav;base64,${b64}`);
+    audioRef.current.play().catch(() => {});
   }
 
-  function syncMapFromResponse(
-    data: { trains?: TrainItem[]; live_status?: LiveBadgeInfo | null },
-    queryText: string
-  ) {
+  function syncMapFromResponse(data: TurnResponse, query: string) {
     if (data.live_status) {
       setLiveInfo(data.live_status);
-      if (data.live_status.trainNumber) loadTrainRoute(data.live_status.trainNumber);
+      if (data.live_status.trainNumber) void loadTrainRoute(data.live_status.trainNumber);
       return;
     }
-
-    const trains = data.trains || [];
-    if (trains.length > 0) {
-      setLiveInfo(null);
-      loadTrainRoute(trains[0].train_number, trains[0].train_name);
-      return;
-    }
-
-    const match = queryText.match(/\b(\d{5})\b/);
-    if (match) {
-      setLiveInfo(null);
-      loadTrainRoute(match[1]);
-    }
+    const leg = data.connections?.[0]?.leg1;
+    const train = leg ?? data.trains?.[0];
+    const num = train?.train_number ?? query.match(/\b\d{5}\b/)?.[0];
+    if (!num) return;
+    setLiveInfo(null);
+    void loadTrainRoute(num, train?.train_name);
   }
 
   async function sendText(promptText?: string, langOverride?: string) {
     const text = (promptText ?? input).trim();
-    if (!text || loading) return;
-    const chosenLang = langOverride || language;
-    const historyPayload = buildHistory();
-
+    if (!text || busy) return;
+    const code = langOverride || language;
+    const past = history();
     setError(null);
     setInput("");
-    setMessages((prev) => [
-      ...prev,
-      { id: crypto.randomUUID(), role: "user", text, lang: chosenLang },
-    ]);
-    setLoading(true);
-
+    if (langOverride) setLanguage(langOverride);
+    setMessages((p) => [...p, { id: uid(), role: "user", text, lang: code }]);
+    setStages(["Reading your question…", "Searching 416,637 stops…", "Checking live RailRadar data…", "Preparing Bulbul v4 voice…"]);
     try {
-      const res = await fetch(`${API_URL}/api/chat-turn`, {
+      const data = await api<TurnResponse>("/api/chat-turn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          text,
-          language_code: chosenLang,
-          history: historyPayload,
-        }),
+        body: JSON.stringify({ message: text, text, language_code: code, history: past }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(formatErrorDetail(data.detail, "Backend error"));
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          text: data.reply_text,
-          lang: data.detected_language || data.language_code,
-          trains: data.trains || [],
-          explore: data.explore_results || [],
-          audioBase64: data.audio_base64,
-          latency: data.latency || data.timings,
-        },
-      ]);
-
+      setMessages((p) => [...p, toReply(data)]);
       syncMapFromResponse(data, text);
       playAudio(data.audio_base64);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to reach backend API.");
+      setInput(text);
+      setError(e instanceof Error ? e.message : WAKING);
     } finally {
-      setLoading(false);
+      setStages(null);
+    }
+  }
+
+  // Demo tickets that call their REST endpoint directly, without the LLM
+  async function direct(kind: "connecting" | "explore") {
+    if (busy) return;
+    const connecting = kind === "connecting";
+    const path = connecting ? "/api/connecting?origin=Udaipur&destination=Bhopal" : "/api/explore?month=12&tier=hidden_gem";
+    const question = connecting ? "Udaipur → Bhopal with a connection" : "Hidden gems by rail in December";
+    setError(null);
+    setStages(["Searching 416,637 stops…"]);
+    const t0 = performance.now();
+    try {
+      const data = await api<{ count: number; connections?: ConnectionItem[]; destinations?: ExploreItem[] }>(path);
+      const reply: ChatMessage = {
+        id: uid(), role: "assistant",
+        text: data.count
+          ? connecting ? `Found ${data.count} connecting options from Udaipur to Bhopal.` : `Found ${data.count} hidden gems for December.`
+          : "No matches found. Try asking in your own words below.",
+        connections: data.connections || [], explore: data.destinations || [],
+        latency: { total_ms: Math.round(performance.now() - t0) },
+        toolCalls: [{ tool: `GET ${path.split("?")[0]}`, args: Object.fromEntries(new URLSearchParams(path.split("?")[1])) }],
+      };
+      setMessages((p) => [...p, { id: uid(), role: "user", text: question }, reply]);
+      syncMapFromResponse({ reply_text: "", connections: data.connections }, "");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : WAKING);
+    } finally {
+      setStages(null);
     }
   }
 
   async function toggleRecording() {
     if (recording) {
-      if (mediaRecorderRef.current?.state === "recording") {
-        mediaRecorderRef.current.stop();
-      }
+      if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
       return;
     }
-
+    if (loading) return;
+    let stream: MediaStream | undefined;
     try {
       setError(null);
-      const historyPayload = buildHistory();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const past = history();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const live = stream;
+      const recorder = new MediaRecorder(live);
+      if (mediaRecorderRef.current?.state === "recording") {
+        live.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      audioRef.current?.pause();
       chunksRef.current = [];
-
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
-
       recorder.onstop = async () => {
         setRecording(false);
         clearRecordingTimers();
-        stream.getTracks().forEach((t) => t.stop());
-
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-        const formData = new FormData();
-        formData.append("file", blob, "voice.webm");
-        formData.append("history", JSON.stringify(historyPayload));
-
-        setLoading(true);
+        live.getTracks().forEach((t) => t.stop());
+        const type = recorder.mimeType || "audio/webm";
+        const form = new FormData();
+        form.append("file", new Blob(chunksRef.current, { type }), type.includes("mp4") ? "voice.mp4" : "voice.webm");
+        form.append("history", JSON.stringify(past));
+        setStages(["Listening & transcribing…", "Searching 416,637 stops…", "Checking live RailRadar data…", "Preparing Bulbul v4 voice…"]);
         try {
-          const res = await fetch(`${API_URL}/api/voice-turn`, {
-            method: "POST",
-            body: formData,
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            throw new Error(formatErrorDetail(data.detail, "Voice processing failed"));
-          }
-
-          const userSaid = data.user_transcript || data.user_text || data.transcript || "";
-
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: crypto.randomUUID(),
-              role: "user",
-              text: userSaid,
-              lang: data.detected_language || data.language_code,
-            },
-            {
-              id: crypto.randomUUID(),
-              role: "assistant",
-              text: data.reply_text,
-              lang: data.detected_language || data.language_code,
-              trains: data.trains || [],
-              explore: data.explore_results || [],
-              audioBase64: data.audio_base64,
-              latency: data.latency || data.timings,
-            },
-          ]);
-
-          syncMapFromResponse(data, userSaid);
+          const data = await api<TurnResponse>("/api/voice-turn", { method: "POST", body: form });
+          const said = data.user_transcript || data.user_text || data.transcript || "";
+          setMessages((p) => [...p, { id: uid(), role: "user", text: said }, toReply(data)]);
+          syncMapFromResponse(data, said);
           playAudio(data.audio_base64);
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Voice turn failed.");
+          setError(e instanceof Error ? e.message : WAKING);
         } finally {
-          setLoading(false);
+          setStages(null);
         }
       };
-
       mediaRecorderRef.current = recorder;
       recorder.start();
       setRecording(true);
       setRecordSeconds(0);
-
-      countdownIntervalRef.current = setInterval(() => {
-        setRecordSeconds((s) => Math.min(s + 1, MAX_RECORD_SECONDS));
-      }, 1000);
-
+      countdownRef.current = setInterval(() => setRecordSeconds((s) => Math.min(s + 1, MAX_RECORD_SECONDS)), 1000);
       autoStopTimerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
       }, MAX_RECORD_SECONDS * 1000);
     } catch {
+      stream?.getTracks().forEach((t) => t.stop());
       clearRecordingTimers();
-      setError("Microphone access denied or unavailable.");
+      setError("Microphone unavailable. Allow mic access in your browser, or type your question.");
     }
   }
 
   function resetChat() {
-    setMessages([]);
-    setRouteStops([]);
-    setRouteLabel("");
-    setSelectedTrain("");
-    setLiveInfo(null);
-    setError(null);
-    localStorage.removeItem(STORAGE_KEY);
+    routeRequest.current++;
+    audioRef.current?.pause();
+    setMessages([]); setRouteStops([]); setRouteLabel(""); setSelectedTrain("");
+    setLiveInfo(null); setError(null); setMapOpen(false); setLoadingRoute(false);
   }
 
+  const composer = (
+    <div className="w-full">
+      {error && <div role="alert" className="mb-2 rounded-lg border border-amber-500/50 bg-[#2a1f06] px-3 py-2 text-sm text-amber-100">{error}</div>}
+      <form
+        onSubmit={(e) => { e.preventDefault(); void sendText(); }}
+        className={`rounded-2xl bg-[#f8fafc] p-2 text-[#06231b] shadow-2xl shadow-black/40 ring-emerald-500 focus-within:ring-4 ${started ? "flex items-center gap-2" : ""}`}
+      >
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          aria-label="Your journey question"
+          placeholder={recording ? "Listening…" : "Udaipur → Delhi tonight?"}
+          className={`min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-slate-500 ${started ? "py-2 text-base" : "w-full py-5 text-lg"}`}
+        />
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={toggleRecording}
+            disabled={loading}
+            aria-label={recording ? "Stop recording" : "Speak your question"}
+            className={`flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-3 font-semibold disabled:opacity-40 ${recording ? "bg-red-500 text-white" : "bg-emerald-900/10"}`}
+          >
+            {recording ? (
+              <><Square className="h-4 w-4" /><span className="tabular-nums">{MAX_RECORD_SECONDS - recordSeconds}s</span></>
+            ) : <Mic className="h-5 w-5" />}
+          </button>
+          <button type="submit" disabled={busy || !input.trim()} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-500 px-4 font-bold text-emerald-950 hover:bg-emerald-400 disabled:opacity-50">
+            <Send className="h-4 w-4" /><span className={started ? "sr-only" : ""}>Find trains</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  const tickets = [
+    { head: "12964 Mewar Express", sub: "Live GPS and delay", tag: "हिन्दी", color: "bg-amber-500", tilt: "-rotate-2",
+      go: () => sendText("12964 मेवाड़ एक्सप्रेस अभी कहाँ है और कितनी लेट है?", "hi-IN") },
+    { head: "UDZ → MDS → BPL", sub: "Split route with one change", tag: "SAFE · 122m", color: "bg-emerald-500", tilt: "rotate-2", go: () => direct("connecting") },
+    { head: "Explore Hidden Gems", sub: "Offbeat rail trips in December", tag: "December", color: "bg-sky-300", tilt: "-rotate-1", go: () => direct("explore") },
+    { head: "Chennai → Bengaluru", sub: "சென்னை முதல் பெங்களூரு", tag: "தமிழ்", color: "bg-orange-300", tilt: "rotate-1",
+      go: () => sendText("சென்னையிலிருந்து பெங்களூரு செல்லும் ரயில்கள் எவை?", "ta-IN") },
+  ];
+
+  const latestAssistant = messages.length - 1;
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#060a0d] text-zinc-100">
-      {/* Left Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-emerald-500/10 bg-gradient-to-b from-[#081316] via-[#060a0d] to-[#060a0d] p-3.5 md:flex">
-        <div className="mb-5 flex items-center gap-2.5 px-1">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
-            <TrainFront className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-sm font-bold tracking-tight text-white">RailVaani</div>
-            <div className="text-[10px] text-emerald-400/80">Your Railway Companion</div>
-          </div>
-        </div>
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#041612]">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-emerald-500/20 px-3 sm:px-6">
+        <TrainFront className="h-6 w-6 shrink-0 text-amber-500" />
+        <span className="display mr-auto text-lg">RailVaani</span>
+        <span
+          title={error === WAKING ? "Server waking up" : "Ready"}
+          className={`h-2.5 w-2.5 shrink-0 rounded-full ${error === WAKING ? "bg-amber-500" : "bg-emerald-500 shadow-[0_0_10px_#10b981]"}`}
+        />
+        <select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Language" className="rounded-full border border-emerald-500/40 bg-[#061d17] px-3 py-1.5 text-sm">
+          {LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}
+        </select>
+        {started && (
+          <button onClick={resetChat} disabled={busy} className="btn" aria-label="New journey"><Plus className="h-4 w-4" /><span className="hidden sm:inline">New journey</span></button>
+        )}
+        {started && (
+          <button onClick={() => setMapOpen(!mapOpen)} className="btn lg:!hidden" aria-label="Toggle route map">
+            {mapOpen ? <X className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}
+          </button>
+        )}
+      </header>
 
-        <button
-          onClick={resetChat}
-          className="mb-6 flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
-        >
-          <Plus className="h-3.5 w-3.5" /> New Journey Chat
-        </button>
-
-        <div className="mb-2.5 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          <Globe className="h-3 w-3 text-emerald-400" /> Indian Languages ({LANGUAGES.length})
-        </div>
-        <div className="grid grid-cols-3 gap-1.5 overflow-y-auto">
-          {LANGUAGES.map((l) => (
-            <button
-              key={l.code}
-              onClick={() => setLanguage(l.code)}
-              className={`rounded-lg px-2 py-1.5 text-[11px] font-medium transition ${
-                language === l.code
-                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.18)]"
-                  : "bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-              }`}
-            >
-              {l.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-auto mb-3 rounded-xl border border-amber-500/20 bg-gradient-to-br from-emerald-500/10 via-zinc-900/60 to-amber-500/5 p-3 text-[10px] leading-relaxed text-zinc-400">
-          <div className="mb-1 flex items-center gap-1 font-semibold text-amber-300">
-            <Zap className="h-3 w-3" /> Hybrid Schedule + Live
-          </div>
-          <div>8,990 stations · 5,208 trains</div>
-          <div className="mt-0.5 flex items-center gap-1 text-emerald-400">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-            Real-time RailRadar GPS
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/40">
-            P
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-xs font-medium text-zinc-200">Prince Rao</div>
-            <div className="truncate text-[10px] text-zinc-500">Sarvam Hackathon</div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Center: Voice Chat */}
-      <main className="flex min-w-0 flex-1 flex-col border-r border-emerald-500/10 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.06),_transparent_55%)]">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800/70 px-4">
-          <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-            <span>Saaras v4 · Sarvam 105B · Bulbul v4 · RailRadar</span>
-          </div>
-          <span className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 font-mono text-[10px] text-emerald-300">
-            {LANGUAGES.find((l) => l.code === language)?.label || language}
-          </span>
-        </header>
-
-        <div className="flex-1 overflow-y-auto px-4 py-5">
-          {messages.length === 0 ? (
-            <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30 shadow-[0_0_24px_rgba(16,185,129,0.25)]">
-                <TrainFront className="h-6 w-6" />
+      {!started ? (
+        <main className="flex-1 overflow-y-auto">
+          <section className="timetable relative overflow-hidden px-4 pb-14 pt-10 sm:px-10 lg:pt-16">
+            <svg aria-hidden viewBox="0 0 400 500" className="pointer-events-none absolute right-0 top-0 hidden h-full w-2/5 text-emerald-500/25 lg:block" fill="none" stroke="currentColor">
+              <path d="M190 0L40 500M210 0L360 500" strokeWidth="5" />
+              {Array.from({ length: 16 }, (_, i) => {
+                const y = 8 + i * i * 2;
+                return <path key={i} d={`M${180 - y * 0.3} ${y}H${220 + y * 0.3}`} strokeWidth={1 + i / 3} />;
+              })}
+              <circle cx="200" cy="34" r="9" fill="#f59e0b" stroke="none" />
+            </svg>
+            <div className="relative mx-auto max-w-6xl">
+              <div className="max-w-3xl">
+                <h1 lang={lang[0]} className="display text-4xl sm:text-6xl">
+                  {lang[2]}{" "}
+                  <span className="relative inline-block">
+                    {lang[3]}
+                    <svg aria-hidden viewBox="0 0 300 16" preserveAspectRatio="none" className="absolute -bottom-2 left-0 h-3 w-full text-emerald-500" fill="none" stroke="currentColor" strokeLinecap="round">
+                      <path d="M3 9C80 3 190 3 297 6" strokeWidth="4" /><path d="M50 14C120 10 200 9 262 11" strokeWidth="2" />
+                    </svg>
+                  </span>
+                </h1>
+                <p lang={lang[0]} className="mb-7 mt-6 text-lg text-emerald-100/80">{lang[4]}</p>
+                {composer}
               </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-white">
-                Where are you traveling today?
-              </h1>
-              <p className="mt-2 max-w-md text-sm text-zinc-400">
-                Ask by voice or text in any Indian language. RailVaani checks real schedules, live delays, and plots routes on RailRadar.
-              </p>
-
-              <div className="mt-6 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {SAMPLE_PROMPTS.map((s) => (
-                  <button
-                    key={s.title}
-                    onClick={() => sendText(s.prompt, s.lang)}
-                    className="rounded-xl border border-zinc-800/90 bg-zinc-900/60 p-3.5 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"
-                  >
-                    <div className="text-xs font-semibold text-zinc-100">{s.title}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500">{s.subtitle}</div>
+              <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                {tickets.map((t) => (
+                  <button key={t.head} onClick={() => void t.go()} disabled={busy} className={`${t.tilt} text-left drop-shadow-xl transition-transform duration-200 hover:-translate-y-1 hover:rotate-0 focus-visible:rotate-0`}>
+                    <span className="ticket flex h-44 flex-col rounded-lg">
+                      <span className={`h-2 rounded-t-lg ${t.color}`} />
+                      <span className="flex-1 px-4 pt-3">
+                        <span className="display block text-lg">{t.head}</span>
+                        <span className="mt-1 block text-sm opacity-75">{t.sub}</span>
+                      </span>
+                      <span className="tear mx-3 flex items-center justify-between py-3 text-xs font-bold">
+                        <span className={`rounded px-2 py-1 ${t.color}`}>{t.tag}</span>
+                        <span aria-hidden className="h-6 w-20 bg-[repeating-linear-gradient(90deg,#06231b_0_2px,transparent_2px_4px,#06231b_4px_5px,transparent_5px_8px)]" />
+                      </span>
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
-          ) : (
-            <div className="mx-auto max-w-2xl space-y-5">
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
-                >
-                  {m.role === "user" ? (
-                    <div className="flex items-center gap-2.5">
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white shadow-[0_0_16px_rgba(16,185,129,0.2)]">
-                        {m.text}
+          </section>
+          <section className="bg-[#061d17] px-4 py-12 sm:px-10">
+            <div className="mx-auto max-w-6xl">
+              <h2 className="display mb-6 text-3xl">Inside How RailVaani Works</h2>
+              <ol className="border-t border-emerald-100/20">
+                {STEPS.map(([name, tech, text], i) => (
+                  <li key={name} className="grid grid-cols-[2.5rem_1fr] gap-x-3 border-b border-emerald-100/20 py-4 md:grid-cols-[3rem_1fr_1.4fr]">
+                    <span className="display row-span-2 text-4xl italic text-amber-500 md:row-span-1">{i + 1}</span>
+                    <div><h3 className="display text-xl">{name}</h3><p className="text-xs text-emerald-300">{tech}</p></div>
+                    <p className="text-sm leading-relaxed text-emerald-50/80">{text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        </main>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <main className={`min-w-0 flex-1 flex-col ${mapOpen && !wide ? "hidden" : "flex"}`}>
+            <div className="flex-1 space-y-5 overflow-y-auto px-3 py-5 sm:px-6" aria-live="polite">
+              {messages.map((m, mi) => m.role === "user" ? (
+                <div key={m.id} className="ml-auto w-fit max-w-[85%] break-words rounded-2xl rounded-br-sm bg-[#f4f3ee] px-4 py-2.5 text-[#06231b]">{m.text}</div>
+              ) : (
+                <div key={m.id} className="mx-auto max-w-2xl space-y-3">
+                  <div className="w-fit max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm border border-emerald-500/25 bg-[#0a2a21] px-4 py-3 leading-relaxed">{m.text}</div>
+                  <div className="flex flex-wrap items-start gap-2">
+                    <button onClick={() => playAudio(m.audioBase64)} disabled={!m.audioBase64} title={m.audioBase64 ? "" : "Audio is not stored for this reply"} className="btn">
+                      <Volume2 className="h-3.5 w-3.5" />{m.audioBase64 ? "Play voice" : "No audio"}
+                    </button>
+                    <details className="group min-w-0 max-w-full text-xs open:w-full">
+                      <summary className="btn cursor-pointer list-none">
+                        Who checked this{m.latency?.total_ms != null && `: ${m.latency.total_ms}ms`}
+                        <ChevronDown className="h-3.5 w-3.5 group-open:rotate-180" />
+                      </summary>
+                      <div className="mt-2 rounded-lg bg-black/30 p-3">
+                        <dl className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
+                          {(["asr_ms", "llm_ms", "tts_ms", "total_ms"] as const).map((k) => (
+                            <div key={k} className="flex gap-1">
+                              <dt className="text-emerald-300">{k === "total_ms" ? "Total" : k.slice(0, 3).toUpperCase()}</dt>
+                              <dd>{m.latency?.[k] != null ? `${m.latency[k]}ms` : "n/a"}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <pre className="overflow-x-auto font-mono text-[11px]">{JSON.stringify(m.toolCalls ?? [], null, 2)}</pre>
+                        {!m.toolCalls?.length && <p className="mt-1 text-amber-300">No tool calls were reported for this reply.</p>}
                       </div>
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 ring-1 ring-zinc-700">
-                        <User className="h-4 w-4" />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex w-full items-start gap-2.5">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.25)]">
-                        <TrainFront className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="max-w-[95%] rounded-2xl rounded-tl-sm border border-zinc-800/90 bg-zinc-900/90 px-4 py-3 text-sm leading-relaxed text-zinc-100">
-                          {m.text}
-                        </div>
+                    </details>
+                  </div>
 
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {m.audioBase64 && (
-                            <button
-                              onClick={() => playAudio(m.audioBase64)}
-                              className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
-                            >
-                              <Volume2 className="h-3 w-3" /> Play voice
-                            </button>
-                          )}
-                          {m.latency && (
-                            <span className="flex items-center gap-1 rounded-md bg-zinc-900/80 px-2 py-1 font-mono text-[10px] text-zinc-400 ring-1 ring-zinc-800">
-                              <Clock className="h-3 w-3 text-zinc-500" />
-                              {m.latency.asr_ms ? `ASR ${m.latency.asr_ms}ms · ` : ""}
-                              LLM {m.latency.llm_ms}ms · TTS {m.latency.tts_ms}ms · Total{" "}
-                              {m.latency.total_ms}ms
+                  {!!m.trains?.length && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {m.trains.map((t, i) => (
+                        <button key={`${t.train_number}-${i}`} onClick={() => showRoute(t.train_number, t.train_name)} className={`rounded-lg text-left ${selectedTrain === t.train_number ? "ring-2 ring-emerald-500" : ""}`}>
+                          <span className="ticket block rounded-lg px-4 py-3">
+                            <span className="flex justify-between gap-2 text-xs font-bold">
+                              <span>{t.train_number}{i === 0 && " · Best choice"}</span>
+                              <span className={`rounded px-1.5 ${/raj/i.test(t.type) ? "bg-amber-500" : "bg-emerald-900/10"}`}>{t.type}</span>
                             </span>
-                          )}
-                        </div>
-
-                        {m.trains && m.trains.length > 0 && (
-                          <div className="mt-3 grid w-full max-w-[98%] grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {m.trains.map((t, idx) => {
-                              const isSelected = selectedTrain === t.train_number;
-                              return (
-                                <button
-                                  key={t.train_number}
-                                  onClick={() => {
-                                    setLiveInfo(null);
-                                    loadTrainRoute(t.train_number, t.train_name);
-                                  }}
-                                  className={`group rounded-xl border p-3 text-left transition ${
-                                    isSelected
-                                      ? "border-emerald-400/80 bg-emerald-500/10 shadow-[0_0_18px_rgba(16,185,129,0.18)]"
-                                      : "border-zinc-800/90 bg-zinc-900/70 hover:border-emerald-500/40"
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono text-xs font-bold text-emerald-400">
-                                      {t.train_number}
-                                    </span>
-                                    <span
-                                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${getTypeStyle(
-                                        t.type
-                                      )}`}
-                                    >
-                                      {t.type}
-                                    </span>
-                                  </div>
-                                  <div className="mt-1 truncate text-xs font-medium text-zinc-100">
-                                    {t.train_name}
-                                  </div>
-                                  <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                                    <span>
-                                      {t.from_code} {t.departure?.slice(0, 5)}
-                                    </span>
-                                    <span className="text-zinc-600">→</span>
-                                    <span>
-                                      {t.to_code} {t.arrival?.slice(0, 5)}
-                                    </span>
-                                  </div>
-                                  {idx === 0 && (
-                                    <div className="mt-2 inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                                      ★ Best Choice
-                                    </div>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {m.explore && m.explore.length > 0 && (
-                          <div className="mt-3 grid w-full max-w-[98%] grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {m.explore.map((d) => {
-                              const count = d.direct_trains ?? d.direct_train_count;
-                              return (
-                                <button
-                                  key={`${d.station_code}-${d.name}`}
-                                  onClick={() =>
-                                    sendText(`Trains to ${d.name} (${d.station_code})`, language)
-                                  }
-                                  className="rounded-xl border border-zinc-800/90 bg-zinc-900/70 p-3 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                                      <Compass className="h-3.5 w-3.5 text-emerald-400" />
-                                      {d.name}
-                                    </span>
-                                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                                      {d.station_code}
-                                    </span>
-                                  </div>
-                                  <div className="mt-1 text-[10px] text-zinc-500">
-                                    {d.state}
-                                    {d.ideal_days ? ` · ${d.ideal_days} days` : ""}
-                                    {typeof count === "number" ? ` · ${count} direct trains` : ""}
-                                  </div>
-                                  {d.experience && (
-                                    <div className="mt-1.5 line-clamp-2 text-[11px] text-zinc-300">
-                                      {d.experience}
-                                    </div>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
+                            <span className="display mt-1 block truncate">{t.train_name}</span>
+                            <span className="tear mt-3 flex justify-between pt-2 text-sm tabular-nums">
+                              <span><b>{t.from_code}</b> {hhmm(t.departure)}</span>
+                              <span><b>{t.to_code}</b> {hhmm(t.arrival)}</span>
+                            </span>
+                          </span>
+                        </button>
+                      ))}
                     </div>
+                  )}
+
+                  {m.connections?.map((c, i) => (
+                    <article key={`${c.hub_code}-${i}`} className="ticket rounded-lg p-4">
+                      {[c.leg1, c.leg2].map((leg, n) => (
+                        <div key={n}>
+                          {n === 1 && (
+                            <div className="tear my-3 flex flex-wrap items-center justify-between gap-2 border-b-2 border-dashed border-b-emerald-950/25 py-2 text-sm">
+                              <span>Change at <b>{c.hub_name} ({c.hub_code})</b>, {c.buffer_mins} min</span>
+                              <span className={`rounded px-2 py-0.5 text-xs font-black ${STATUS[c.transfer_status]}`}>{c.transfer_status}</span>
+                            </div>
+                          )}
+                          <p className="text-xs font-bold opacity-70">Leg {n + 1} · {leg.train_number} {leg.type}</p>
+                          <p className="display">{leg.train_name}</p>
+                          <p className="flex justify-between text-sm tabular-nums">
+                            <span><b>{leg.from_code}</b> {hhmm(leg.departure)}</span>
+                            <span><b>{leg.to_code}</b> {hhmm(leg.arrival)}</span>
+                          </p>
+                        </div>
+                      ))}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {[c.leg1, c.leg2].map((leg, n) => (
+                          <button key={n} className="btn" onClick={() => showRoute(leg.train_number, leg.train_name)}>
+                            <MapIcon className="h-3.5 w-3.5" />View Leg {n + 1} Map
+                          </button>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+
+                  {!!m.explore?.length && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {m.explore.map((d, i) => {
+                        const count = d.direct_trains ?? d.direct_train_count;
+                        return (
+                          <button key={`${d.station_code}-${i}`} disabled={busy} onClick={() => void sendText(`Trains to ${d.name} (${d.station_code})`)} className="rounded-lg border-l-4 border-amber-500 bg-[#0a2a21] p-3 text-left hover:bg-[#0f3a2d]">
+                            <span className="display block text-lg">{d.name}</span>
+                            <span className="block text-xs text-emerald-300">
+                              {d.state}, {d.station_code}{d.ideal_days ? ` · ${d.ideal_days} days` : ""}{count != null ? ` · ${count} direct trains` : ""}
+                            </span>
+                            {d.experience && <span className="mt-1 line-clamp-3 block text-sm text-emerald-50/80">{d.experience}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {mi === latestAssistant && !wide && routeStops.length > 0 && (
+                    <button className="btn" onClick={() => setMapOpen(true)}><MapIcon className="h-3.5 w-3.5" />Show route and stops</button>
                   )}
                 </div>
               ))}
-
-              {loading && (
-                <div className="flex items-center gap-2.5 pl-10 text-xs text-zinc-400">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-                  Thinking with Sarvam 105B & checking live rail data...
+              {stages && (
+                <div role="status" className="mx-auto flex max-w-2xl items-center gap-2 text-sm text-emerald-200">
+                  <Loader2 className="h-4 w-4 animate-spin" />{stages[Math.min(stage, stages.length - 1)]}
                 </div>
               )}
               <div ref={bottomRef} />
             </div>
+            <div className="mx-auto w-full max-w-2xl shrink-0 p-3">{composer}</div>
+          </main>
+
+          {(wide || mapOpen) && (
+            <aside className="flex w-full min-w-0 flex-col gap-3 border-emerald-500/20 p-3 lg:w-[440px] lg:shrink-0 lg:border-l xl:w-[500px]">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="truncate font-semibold">{routeLabel || "Route view"}</span>
+                {loadingRoute ? <Loader2 className="h-4 w-4 animate-spin" /> : liveInfo?.isLive && <span className="rounded bg-emerald-500 px-2 text-xs font-bold text-emerald-950">LIVE</span>}
+              </div>
+              <div className="h-[50%] min-h-[220px]">
+                <RouteMap stops={routeStops} trainLabel={routeLabel} liveInfo={liveInfo} />
+              </div>
+              <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-emerald-500/20 bg-[#061d17]">
+                <StopTimeline stops={routeStops} activeStationCode={liveInfo?.currentStationCode} />
+              </div>
+            </aside>
           )}
         </div>
-
-        {error && (
-          <div className="mx-4 mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
-            {error}
-          </div>
-        )}
-
-        {/* Input Bar */}
-        <div className="shrink-0 border-t border-zinc-800/70 p-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              sendText();
-            }}
-            className="mx-auto flex max-w-2xl items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 px-3 py-2 focus-within:border-emerald-500/50 focus-within:shadow-[0_0_20px_rgba(16,185,129,0.12)]"
-          >
-            <button
-              type="button"
-              onClick={toggleRecording}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
-                recording
-                  ? "animate-pulse bg-red-500 text-white"
-                  : "bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
-              }`}
-              title={recording ? "Stop recording" : `Speak (max ${MAX_RECORD_SECONDS}s)`}
-            >
-              {recording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-4 w-4" />}
-            </button>
-
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                recording
-                  ? `Listening... ${recordSeconds}s / ${MAX_RECORD_SECONDS}s (auto-stops)`
-                  : "Ask live status, routes, or fares in any language..."
-              }
-              className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
-            />
-
-            <button
-              type="submit"
-              disabled={loading || !input.trim()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-40"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </div>
-      </main>
-
-      {/* Right: RailRadar Map + Ordered Stop Timeline */}
-      <section className="hidden w-[420px] shrink-0 flex-col bg-[#060a0d] p-3 lg:flex xl:w-[480px]">
-        <div className="mb-2 flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-zinc-100">RailRadar Route View</div>
-              {routeLabel && (
-                <div className="truncate font-mono text-[10px] text-emerald-400">
-                  {routeLabel}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {loadingRoute ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 ring-1 ring-emerald-500/30">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                {liveInfo?.isLive ? "Live" : "Ready"}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="h-[52%] min-h-[260px]">
-          <RouteMap stops={routeStops} trainLabel={routeLabel} liveInfo={liveInfo} />
-        </div>
-
-        <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-zinc-800/80 bg-[#080d11]">
-          <div className="border-b border-zinc-800/80 px-3.5 py-2 text-[11px] font-medium text-zinc-400">
-            Ordered Stop Timeline {routeStops.length > 0 ? `(${routeStops.length} halts)` : ""}
-          </div>
-          <div className="min-h-0 flex-1">
-            <StopTimeline
-              stops={routeStops}
-              activeStationCode={liveInfo?.currentStationCode}
-            />
-          </div>
-        </div>
-      </section>
+      )}
     </div>
   );
 }
