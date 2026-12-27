@@ -15,7 +15,7 @@ from services.train_tools import DB_PATH, explore_india_destinations, get_reacha
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=True)
 
-app = FastAPI(title="RailVaani API", version="1.1.0")
+app = FastAPI(title="RailVaani API", version="1.2.0")
 
 # Allow localhost during dev + your Vercel URL in production via FRONTEND_ORIGIN
 raw_origins = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
@@ -68,7 +68,11 @@ def chat_turn(req: ChatTurnRequest):
             with_audio=req.with_audio,
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Chat pipeline error: {exc}")
+        print(f"[chat-turn error] {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not process your request right now. Please try again in a moment.",
+        )
 
 
 @app.post("/api/voice-turn")
@@ -106,7 +110,22 @@ async def voice_turn(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Voice pipeline error: {exc}")
+        err_msg = str(exc)
+        print(f"[voice-turn error] {err_msg}")
+        if "30 seconds" in err_msg or "Audio duration exceeds" in err_msg:
+            raise HTTPException(
+                status_code=400,
+                detail="Voice clip is longer than 30 seconds. Please record a shorter query (under 25 seconds).",
+            )
+        if "rate limit" in err_msg.lower() or "429" in err_msg:
+            raise HTTPException(
+                status_code=429,
+                detail="Voice service is busy right now. Please wait a few seconds and try again.",
+            )
+        raise HTTPException(
+            status_code=500,
+            detail="Could not process voice right now. Please try a shorter clip or type your query.",
+        )
 
 
 @app.get("/api/explore")
@@ -193,7 +212,7 @@ def get_train_route(train_number: str):
                     "sequence": r["sequence"],
                     "distance": r["distance"],
                 }
-            ) 
+            )
 
         return {
             "train": dict(train_row),

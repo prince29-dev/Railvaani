@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import {
   Clock,
+  Compass,
   Globe,
   Loader2,
   MapPin,
@@ -30,6 +31,7 @@ const RouteMap = dynamic(() => import("@/components/RouteMap"), {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const STORAGE_KEY = "railvaani_chat_v1";
+const MAX_RECORD_SECONDS = 25;
 
 const LANGUAGES = [
   { code: "hi-IN", label: "हिन्दी" },
@@ -59,9 +61,9 @@ const SAMPLE_PROMPTS = [
     lang: "hi-IN",
   },
   {
-    title: "Bhopal → Bengaluru",
-    subtitle: "Multi-day Rajdhani & SF",
-    prompt: "Bhopal se Bangalore ke liye trains batao",
+    title: "Explore Hidden Gems",
+    subtitle: "Best offbeat rail trips in Dec",
+    prompt: "December mein ghoomne ke liye hidden gems kaunse hain?",
     lang: "hi-IN",
   },
   {
@@ -85,6 +87,18 @@ interface TrainItem {
   running_days: string;
 }
 
+interface ExploreItem {
+  name: string;
+  state: string;
+  station_code: string;
+  tier?: string;
+  experience?: string;
+  ideal_days?: number;
+  direct_trains?: number;
+  direct_train_count?: number;
+  sample_train?: string;
+}
+
 interface LatencyInfo {
   asr_ms?: number;
   llm_ms?: number;
@@ -98,6 +112,7 @@ interface ChatMessage {
   text: string;
   lang?: string;
   trains?: TrainItem[];
+  explore?: ExploreItem[];
   audioBase64?: string;
   latency?: LatencyInfo;
 }
@@ -105,9 +120,22 @@ interface ChatMessage {
 function getTypeStyle(type?: string) {
   const t = (type || "").toLowerCase();
   if (t.includes("raj")) return "bg-amber-500/15 text-amber-300 ring-amber-500/30";
-  if (t.includes("drnt") || t.includes("duronto")) return "bg-orange-500/15 text-orange-300 ring-orange-500/30";
-  if (t.includes("gr") || t.includes("garib")) return "bg-sky-500/15 text-sky-300 ring-sky-500/30";
+  if (t.includes("drnt") || t.includes("duronto"))
+    return "bg-orange-500/15 text-orange-300 ring-orange-500/30";
+  if (t.includes("gr") || t.includes("garib"))
+    return "bg-sky-500/15 text-sky-300 ring-sky-500/30";
   return "bg-zinc-800 text-zinc-300 ring-zinc-700";
+}
+
+function formatErrorDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0];
+    if (typeof first === "object" && first !== null && "msg" in first) {
+      return String((first as { msg: unknown }).msg);
+    }
+  }
+  return fallback;
 }
 
 export default function RailVaaniPage() {
@@ -116,6 +144,7 @@ export default function RailVaaniPage() {
   const [language, setLanguage] = useState("hi-IN");
   const [loading, setLoading] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
@@ -128,6 +157,7 @@ export default function RailVaaniPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -165,6 +195,24 @@ export default function RailVaaniPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  useEffect(() => {
+    return () => {
+      clearRecordingTimers();
+    };
+  }, []);
+
+  function clearRecordingTimers() {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    setRecordSeconds(0);
+  }
 
   function buildHistory() {
     return messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
@@ -241,12 +289,13 @@ export default function RailVaaniPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: text,
+          text,
           language_code: chosenLang,
           history: historyPayload,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Backend error");
+      if (!res.ok) throw new Error(formatErrorDetail(data.detail, "Backend error"));
 
       setMessages((prev) => [
         ...prev,
@@ -254,10 +303,11 @@ export default function RailVaaniPage() {
           id: crypto.randomUUID(),
           role: "assistant",
           text: data.reply_text,
-          lang: data.detected_language,
+          lang: data.detected_language || data.language_code,
           trains: data.trains || [],
+          explore: data.explore_results || [],
           audioBase64: data.audio_base64,
-          latency: data.latency,
+          latency: data.latency || data.timings,
         },
       ]);
 
@@ -272,7 +322,9 @@ export default function RailVaaniPage() {
 
   async function toggleRecording() {
     if (recording) {
-      mediaRecorderRef.current?.stop();
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+      }
       return;
     }
 
@@ -289,7 +341,7 @@ export default function RailVaaniPage() {
 
       recorder.onstop = async () => {
         setRecording(false);
-        if (autoStopTimerRef.current) clearTimeout(autoStopTimerRef.current);
+        clearRecordingTimers();
         stream.getTracks().forEach((t) => t.stop());
 
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
@@ -304,28 +356,33 @@ export default function RailVaaniPage() {
             body: formData,
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || "Voice processing failed");
+          if (!res.ok) {
+            throw new Error(formatErrorDetail(data.detail, "Voice processing failed"));
+          }
+
+          const userSaid = data.user_transcript || data.user_text || data.transcript || "";
 
           setMessages((prev) => [
             ...prev,
             {
               id: crypto.randomUUID(),
               role: "user",
-              text: data.user_transcript,
-              lang: data.detected_language,
+              text: userSaid,
+              lang: data.detected_language || data.language_code,
             },
             {
               id: crypto.randomUUID(),
               role: "assistant",
               text: data.reply_text,
-              lang: data.detected_language,
+              lang: data.detected_language || data.language_code,
               trains: data.trains || [],
+              explore: data.explore_results || [],
               audioBase64: data.audio_base64,
-              latency: data.latency,
+              latency: data.latency || data.timings,
             },
           ]);
 
-          syncMapFromResponse(data, data.user_transcript || "");
+          syncMapFromResponse(data, userSaid);
           playAudio(data.audio_base64);
         } catch (e) {
           setError(e instanceof Error ? e.message : "Voice turn failed.");
@@ -337,11 +394,17 @@ export default function RailVaaniPage() {
       mediaRecorderRef.current = recorder;
       recorder.start();
       setRecording(true);
+      setRecordSeconds(0);
+
+      countdownIntervalRef.current = setInterval(() => {
+        setRecordSeconds((s) => Math.min(s + 1, MAX_RECORD_SECONDS));
+      }, 1000);
 
       autoStopTimerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
-      }, 25000);
+      }, MAX_RECORD_SECONDS * 1000);
     } catch {
+      clearRecordingTimers();
       setError("Microphone access denied or unavailable.");
     }
   }
@@ -552,6 +615,43 @@ export default function RailVaaniPage() {
                             })}
                           </div>
                         )}
+
+                        {m.explore && m.explore.length > 0 && (
+                          <div className="mt-3 grid w-full max-w-[98%] grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            {m.explore.map((d) => {
+                              const count = d.direct_trains ?? d.direct_train_count;
+                              return (
+                                <button
+                                  key={`${d.station_code}-${d.name}`}
+                                  onClick={() =>
+                                    sendText(`Trains to ${d.name} (${d.station_code})`, language)
+                                  }
+                                  className="rounded-xl border border-zinc-800/90 bg-zinc-900/70 p-3 text-left transition hover:border-emerald-500/50 hover:bg-emerald-500/5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
+                                      <Compass className="h-3.5 w-3.5 text-emerald-400" />
+                                      {d.name}
+                                    </span>
+                                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                                      {d.station_code}
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 text-[10px] text-zinc-500">
+                                    {d.state}
+                                    {d.ideal_days ? ` · ${d.ideal_days} days` : ""}
+                                    {typeof count === "number" ? ` · ${count} direct trains` : ""}
+                                  </div>
+                                  {d.experience && (
+                                    <div className="mt-1.5 line-clamp-2 text-[11px] text-zinc-300">
+                                      {d.experience}
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -592,7 +692,7 @@ export default function RailVaaniPage() {
                   ? "animate-pulse bg-red-500 text-white"
                   : "bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
               }`}
-              title={recording ? "Stop recording" : "Speak (max 25s)"}
+              title={recording ? "Stop recording" : `Speak (max ${MAX_RECORD_SECONDS}s)`}
             >
               {recording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-4 w-4" />}
             </button>
@@ -602,7 +702,7 @@ export default function RailVaaniPage() {
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 recording
-                  ? "Listening... click stop when done"
+                  ? `Listening... ${recordSeconds}s / ${MAX_RECORD_SECONDS}s (auto-stops)`
                   : "Ask live status, routes, or fares in any language..."
               }
               className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
