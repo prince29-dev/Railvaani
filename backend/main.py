@@ -3,6 +3,7 @@ import os
 import sqlite3
 from pathlib import Path
 from typing import Optional
+from services.ticket_parser import parse_ticket_document
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
@@ -244,3 +245,43 @@ def get_train_route(train_number: str):
         }
     finally:
         conn.close()
+
+
+@app.post("/api/analyze-ticket")
+async def analyze_ticket_endpoint(
+    file: UploadFile = File(...),
+    language: str = Form("en-IN"),
+):
+    allowed_types = {
+        "application/pdf",
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/tiff",
+    }
+    content_type = (file.content_type or "application/pdf").lower()
+    if content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a PDF, PNG, or JPG ticket file.",
+        )
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded ticket file is empty.")
+    if len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Ticket file must be under 10 MB.")
+
+    try:
+        return parse_ticket_document(
+            file_bytes=file_bytes,
+            filename=file.filename or "ticket.pdf",
+            content_type=content_type,
+            language=language,
+        )
+    except Exception as exc:
+        print(f"[analyze-ticket error] {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not parse this ticket right now. Please try a clearer PDF or screenshot.",
+        )

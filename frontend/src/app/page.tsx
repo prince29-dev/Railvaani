@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Loader2, Map as MapIcon, Mic, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
+import { ChevronDown, Loader2, Map as MapIcon, Mic, Paperclip, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
 import StopTimeline from "@/components/StopTimeline";
 import type { LiveBadgeInfo, RouteStop } from "@/components/RouteMap";
 
@@ -57,6 +57,27 @@ interface ExploreItem {
 }
 interface LatencyInfo { asr_ms?: number; llm_ms?: number; tts_ms?: number; total_ms?: number }
 interface ToolCall { tool: string; args: Record<string, unknown> }
+interface TicketVerified {
+  pnr?: string | null;
+  journey_date?: string | null;
+  travel_class?: string | null;
+  train?: {
+    train_number: string;
+    train_name: string;
+    type?: string;
+    source_code?: string;
+    dest_code?: string;
+  } | null;
+  matched_stations?: { code: string; name: string; state?: string }[];
+}
+interface TicketResponse {
+  job_id: string;
+  filename: string;
+  verified: TicketVerified;
+  live_status?: LiveBadgeInfo | null;
+  timings?: LatencyInfo;
+  tool_calls?: ToolCall[];
+}
 interface TurnResponse {
   reply_text: string; transcript?: string; user_transcript?: string; user_text?: string;
   detected_language?: string; language_code?: string; trains?: TrainItem[]; connections?: ConnectionItem[];
@@ -65,7 +86,7 @@ interface TurnResponse {
 }
 interface ChatMessage {
   id: string; role: "user" | "assistant"; text: string; lang?: string; trains?: TrainItem[];
-  connections?: ConnectionItem[]; explore?: ExploreItem[]; audioBase64?: string;
+  connections?: ConnectionItem[]; explore?: ExploreItem[]; ticket?: TicketVerified; audioBase64?: string;
   latency?: LatencyInfo; toolCalls?: ToolCall[];
 }
 
@@ -121,6 +142,7 @@ export default function RailVaaniPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const routeRequest = useRef(0);
+  const ticketInputRef = useRef<HTMLInputElement | null>(null);
 
   const loading = stages !== null;
   const busy = loading || recording;
@@ -345,6 +367,46 @@ export default function RailVaaniPage() {
     }
   }
 
+  async function uploadTicket(file: File) {
+    if (busy || !file) return;
+    setError(null);
+    setMessages((p) => [...p, { id: uid(), role: "user", text: `Uploaded ticket: ${file.name}` }]);
+    setStages([
+      "Uploading ticket to Sarvam Document AI…",
+      "Parsing tables & text…",
+      "Verifying train number in SQLite…",
+      "Checking live RailRadar GPS…",
+    ]);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("language", language);
+      const data = await api<TicketResponse>("/api/analyze-ticket", { method: "POST", body: form });
+      const tr = data.verified?.train;
+      const summary = tr
+        ? `Ticket verified for ${tr.train_number} ${tr.train_name}${data.verified.journey_date ? ` (${data.verified.journey_date})` : ""}${data.verified.travel_class ? ` · Class ${data.verified.travel_class}` : ""}. Route plotted on the map.`
+        : `Parsed ${data.filename}, but could not match a verified 5-digit train number in our database. Try a clearer IRCTC PDF or screenshot.`;
+      setMessages((p) => [
+        ...p,
+        {
+          id: uid(),
+          role: "assistant",
+          text: summary,
+          ticket: data.verified,
+          latency: data.timings,
+          toolCalls: data.tool_calls || [],
+        },
+      ]);
+      if (data.live_status) setLiveInfo(data.live_status);
+      if (tr?.train_number) void loadTrainRoute(tr.train_number, tr.train_name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not analyze this ticket right now.");
+    } finally {
+      setStages(null);
+      if (ticketInputRef.current) ticketInputRef.current.value = "";
+    }
+  }
+
   function resetChat() {
     routeRequest.current++;
     audioRef.current?.pause();
@@ -364,9 +426,29 @@ export default function RailVaaniPage() {
           onChange={(e) => setInput(e.target.value)}
           aria-label="Your journey question"
           placeholder={recording ? "Listening…" : "Udaipur → Delhi tonight?"}
-          className={`min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-slate-500 ${started ? "py-2 text-base" : "w-full py-5 text-lg"}`}
+          className={`min-w-0 flex-1 bg-transparent px-3 outline-none focus-visible:outline-none placeholder:text-slate-500 ${started ? "py-2 text-base" : "w-full py-5 text-lg"}`}
         />
         <div className="flex items-center justify-end gap-2">
+          <input
+            ref={ticketInputRef}
+            type="file"
+            accept=".pdf,image/png,image/jpeg,image/jpg,image/tiff"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void uploadTicket(f);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => ticketInputRef.current?.click()}
+            disabled={busy}
+            aria-label="Upload IRCTC ticket PDF or photo"
+            title="Upload IRCTC ticket (PDF / Photo)"
+            className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-emerald-900/10 px-3 font-semibold hover:bg-emerald-900/20 disabled:opacity-40"
+          >
+            <Paperclip className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={toggleRecording}
@@ -558,6 +640,22 @@ export default function RailVaaniPage() {
                       </div>
                     </article>
                   ))}
+
+                  {m.ticket?.train && (
+                    <button onClick={() => showRoute(m.ticket!.train!.train_number, m.ticket!.train!.train_name)} className="w-full max-w-md rounded-lg text-left">
+                      <span className="ticket block rounded-lg px-4 py-3">
+                        <span className="flex justify-between gap-2 text-xs font-bold">
+                          <span className="rounded bg-emerald-500 px-2 py-0.5 text-emerald-950">TICKET VERIFIED</span>
+                          {m.ticket.travel_class && <span className="rounded bg-amber-500 px-2 py-0.5 text-amber-950">{m.ticket.travel_class}</span>}
+                        </span>
+                        <span className="display mt-2 block text-lg">{m.ticket.train.train_number} · {m.ticket.train.train_name}</span>
+                        <span className="tear mt-3 flex flex-wrap justify-between gap-2 pt-2 text-xs font-semibold tabular-nums">
+                          {m.ticket.journey_date && <span>Date: {m.ticket.journey_date}</span>}
+                          {m.ticket.pnr && <span>PNR: {m.ticket.pnr}</span>}
+                        </span>
+                      </span>
+                    </button>
+                  )}
 
                   {!!m.explore?.length && (
                     <div className="grid gap-3 sm:grid-cols-2">
