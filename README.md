@@ -1,8 +1,9 @@
 # RailVaani — Say Where You’re Going. The Railway Answers.
 
-> A live, multilingual, voice-first Indian Railways assistant across **11 Indian languages**, built end-to-end on **Sarvam AI** (`Saaras v4`, `Sarvam 105B`, `Bulbul v4 Flash`, `Sarvam Prism`) and grounded in a local **SQLite database of 8,990 stations, 5,208 trains, and 416,637 stops** plus real-time **RailRadar GPS** data.
+> A live, multilingual, voice-first Indian Railways assistant across **11 Indian languages**, built end-to-end on **Sarvam AI** (`Saaras v4`, `Sarvam 105B`, `Bulbul v4 Flash`, `Document AI`, and `Sarvam Prism`) and grounded in a local **SQLite database of 8,990 stations, 5,208 trains, and 416,637 stops** plus real-time **RailRadar GPS** data.
 
-**Live App:** [railvaani.vercel.app](https://www.google.com/search?q=https%3A%2F%2Frailvaani.vercel.app) · **API Health:** [railvaani.onrender.com/health](https://www.google.com/search?q=https%3A%2F%2Frailvaani.onrender.com%2Fhealth) (`v1.3.0`) · **Source:** [github.com/prince29-dev/Railvaani](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fprince29-dev%2FRailvaani) · **Track:** `Open Initiative` · **Hackathon:** Sarvam AI Year-End Hackathon 2026
+**Live App:** [railvaani.vercel.app](https://railvaani.vercel.app) · **API Health:** [railvaani.onrender.com/health](https://www.google.com/search?q=https%3A%2F%2Frailvaani.onrender.com%2Fhealth) (`v1.3.0`) · **Source:** [github.com/prince29-dev/Railvaani](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fprince29-dev%2FRailvaani) · **Track:** `Open Initiative` · **Hackathon:** Sarvam AI Year-End Hackathon 2026
+
 
 
 
@@ -21,20 +22,21 @@
 4. [What Real People Changed](#what-real-people-changed)
 5. [Real Measured Latency Benchmarks](#real-measured-latency-benchmarks)
 6. [How Sarvam AI Is Used](#how-sarvam-ai-is-used)
-7. [Engineering Highlight: Haversine Corridor Filter](#engineering-highlight-haversine-corridor-filter)
-8. [Architecture](#architecture)
-9. [The 7 Grounded Agent Tools](#the-7-grounded-agent-tools)
-10. [Database Schema (`railvaani.db`)](#database-schema-railvaanidb)
-11. [REST API Reference](#rest-api-reference)
-12. [Frontend Design System ("Indian Railways Editorial")](#frontend-design-system-indian-railways-editorial)
-13. [Supported Languages (11)](#supported-languages-11)
-14. [Privacy, Grounding & Honest Limits](#privacy-grounding--honest-limits)
-15. [Local Development Setup](#local-development-setup)
-16. [Deployment (Render + Vercel)](#deployment-render--vercel)
-17. [Repository Structure](#repository-structure)
-18. [Demo & Testing Videos](#demo--testing-videos)
-19. [Roadmap](#roadmap)
-20. [Credits & Hackathon Context](#credits--hackathon-context)
+7. [Engineering Highlight 1: Haversine Corridor Filter](#engineering-highlight-1-haversine-corridor-filter)
+8. [Engineering Highlight 2: IRCTC Ticket Scanner (`Document AI`)](#engineering-highlight-2-irctc-ticket-scanner-document-ai)
+9. [Architecture](#architecture)
+10. [The 7 Grounded Agent Tools](#the-7-grounded-agent-tools)
+11. [Database Schema (`railvaani.db`)](#database-schema-railvaanidb)
+12. [REST API Reference](#rest-api-reference)
+13. [Frontend Design System ("Indian Railways Editorial")](#frontend-design-system-indian-railways-editorial)
+14. [Supported Languages (11)](#supported-languages-11)
+15. [Privacy, Grounding & Honest Limits](#privacy-grounding--honest-limits)
+16. [Local Development Setup](#local-development-setup)
+17. [Deployment (Render + Vercel)](#deployment-render--vercel)
+18. [Repository Structure](#repository-structure)
+19. [Demo & Testing Videos](#demo--testing-videos)
+20. [Roadmap](#roadmap)
+21. [Credits & Hackathon Context](#credits--hackathon-context)
 
 ---
 
@@ -47,27 +49,30 @@ When a passenger simply asks out loud — *"Arey meri train kahan pahunchi?"* or
 1. **Language & Literacy Friction:** Most railway apps assume comfortable English typing and exact station spellings.
 2. **Unreliable AI Answers:** Generic chatbots hallucinate train numbers, invent timings, or guess platform delays from stale memory.
 3. **The Missing-Direct-Train Dead End:** When no direct train exists (or seats are waitlisted), travelers are left manually cross-checking junctions and transfer times on separate tabs.
+4. **Manual Ticket Re-Entry:** Even when a passenger already has an IRCTC ticket PDF or screenshot, they still have to read out the 5-digit train number and re-type it to check live delays and route maps.
 
-**RailVaani** turns the entire Indian Railways timetable, live GPS tracking, and corridor-aware split-route planning into a single voice-first conversation in the passenger's own language — where **models listen, reason, and speak, while deterministic SQLite code and live RailRadar APIs supply every fact.**
+**RailVaani** turns the entire Indian Railways timetable, live GPS tracking, corridor-aware split-route planning, and IRCTC ticket parsing into a single voice-first conversation in the passenger's own language — where **models listen, read, reason, and speak, while deterministic SQLite code and live RailRadar APIs supply every fact.**
 
 ---
 
 ## Try It in 60 Seconds (For Judges)
 
-> Note: The backend runs on Render's free tier (Singapore region). If it has been idle, the first request may take ~15–45 seconds to wake up; the UI displays a friendly amber notice instead of a raw error.
+> **Note:** The backend runs on Render's free tier (Singapore region). If it has been idle, the first request may take ~15–45 seconds to wake up; the UI displays a friendly amber notice instead of a raw error.
 
-1. Open **[railvaani.vercel.app](https://www.google.com/search?q=https%3A%2F%2Frailvaani.vercel.app)**. Switch the top-right language dropdown between **हिन्दी**, **தமிழ்**, **বাংলা**, and **English** — watch the editorial serif headline and subhead switch immediately.
+1. Open **[railvaani.vercel.app](https://railvaani.vercel.app)**. Switch the top-right language dropdown between **हिन्दी**, **தமிழ்**, **বাংলা**, and **English** — watch the editorial serif headline and subhead switch immediately.
 2. Tap the **UDZ → MDS → BPL** perforated ticket (`SAFE · 122m`). This calls `GET /api/connecting?origin=Udaipur&destination=Bhopal` directly (zero LLM credits) and renders real split-route connecting tickets with **View Leg 1 Map** and **View Leg 2 Map** toggles.
 3. Tap **Explore Hidden Gems** (`December`). This calls `GET /api/explore?month=12&tier=hidden_gem` and displays curated offbeat destinations with verified station codes (`BDM`, `RMM`, etc.).
 4. Tap **12964 Mewar Express** (`हिन्दी`) to run the full voice-ready pipeline (`Sarvam 105B → RailRadar live GPS → Bulbul v4 Flash audio`). Watch the 4-stage live progress indicator and the emerald route polyline plot on the Leaflet map.
-5. Expand **Who checked this** on any assistant reply to inspect exact `ASR`, `LLM`, `TTS`, and `Total` latencies plus the raw `tool_calls` JSON.
-6. Tap the **microphone button**, ask a follow-up question in Hindi, Tamil, or English (up to 25 seconds with live countdown & auto-stop), and notice how **multi-turn conversation memory** understands references like *"inmein sabse comfortably kaunsi?"* without repeating the route.
+5. Tap the **Paperclip** button beside the message bar to upload an **IRCTC ticket PDF or screenshot** (`Document AI`). RailVaani extracts the train number and station codes, verifies them against `railvaani.db`, fetches live RailRadar status, and renders a perforated **`TICKET VERIFIED`** card.
+6. Expand **Who checked this** on any assistant reply to inspect exact `ASR`, `LLM`, `TTS`, and `Total` latencies plus the raw `tool_calls` JSON.
+7. Tap the **microphone button**, ask a follow-up question in Hindi, Tamil, or English (up to 25 seconds with live countdown & auto-stop), and notice how **multi-turn conversation memory** understands references like *"inmein sabse comfortably kaunsi?"* without repeating the route.
 
 ---
 
 ## What RailVaani Does
 
 - **11-Language Voice-First Interface:** Speak naturally using **Saaras v4 ASR** (auto language detection) and hear crisp, natural spoken replies generated with **Bulbul v4 Flash TTS** (`24kHz`).
+- **IRCTC Ticket Scanner (`Document AI`):** Upload a ticket PDF, JPEG, PNG, or TIFF via the Paperclip button. **Sarvam Document AI** extracts structured text, deterministic code verifies the 5-digit train number and station codes against `railvaani.db`, and RailRadar fetches live running status — all surfaced in a perforated **`TICKET VERIFIED`** card.
 - **Hybrid Schedule + Live GPS Tracking:** Combines instant offline SQLite schedule lookups (**8,990 stations**, **5,208 trains**, **416,637 stops**) with live **RailRadar** running status, current station, delay in minutes, and class-wise fare estimates.
 - **Buffer-Aware Connecting Trains (`find_connecting_trains`):** When direct trains don't exist or travelers need split routes, RailVaani computes 2-leg hub transfers (`origin → hub → destination`), handles midnight wraparound (`00:53 → 02:55 = 122 min`), filters out geographic detours using **Haversine geometry**, and labels every transfer **`SAFE`** (`60+ min`), **`TIGHT`** (`35–59 min`), or **`RISKY`** (`< 35 min`).
 - **Multi-Turn Memory Without Repeating Routes:** Retains the last 8 conversation turns so follow-up questions (*"Which one is most comfortable?"*, *"What's the fare?"*) resolve naturally.
@@ -80,17 +85,18 @@ When a passenger simply asks out loud — *"Arey meri train kahan pahunchi?"* or
 
 ## What Real People Changed
 
-RailVaani was tested live on real phones and handed to an unscripted first-time user (**Checkpoint 3: The Stranger Test**). Every finding below resulted in a shipped fix:
+RailVaani was tested live on real phones, handed to an unscripted first-time user (**Checkpoint 3: The Stranger Test**), and shared with fellow builders during **Checkpoint 4: Swap and Cheer**. Every finding below resulted in a shipped fix (or a tracked bug in [Known Limitations](#privacy-grounding--honest-limits)):
 
 | What Happened in Real Testing | Root Cause | What RailVaani Does Now |
 |---|---|---|
 | A mobile user saw a huge wall of raw HTTP headers ending in `Audio duration exceeds the maximum limit of 30 seconds.` | Saaras v4 REST API enforces a hard 30s audio cap, and raw SDK exception strings leaked straight to the client. | Added a **25-second live recording countdown + auto-stop** in `page.tsx`, plus friendly HTTP `400` / `429` / `500` error mapping in `backend/main.py` with zero header leaks. |
 | During the **Stranger Test** (`my college friend`, unscripted Hindi query on mobile), he stared quietly at the screen for ~4–6 seconds waiting for the answer. | There was no step-by-step status feedback during ASR + LLM + TTS processing. | Added an honest **4-stage cycling progress indicator** (*"Reading your question… → Searching 416,637 stops… → Checking live RailRadar data… → Preparing Bulbul v4 voice…"*). |
 | In the same Stranger Test, the first spoken reply read **all 7 trains aloud (~33s)**, forcing the user to wait before asking a follow-up. | Verbose spoken responses inflated Bulbul v4 TTS duration and time-to-turn. | Updated `_build_system_prompt()` in `agent_pipeline.py` so Bulbul v4 speaks **only the top 2–3 best trains (< ~55 words)** while displaying all trains on screen cards. |
-| Connecting train search for **Udaipur → Bhopal** initially returned **Etawah (`ETUE`, UP)** and **Barddhaman (`BWN`, West Bengal)** as transfer hubs. | `stops.distance` in `railvaani.db` is sparse/`null`, so naive SQL self-joins returned the first arbitrary rows in index order. | Implemented a **Haversine geographic corridor filter** on `stations(lat, lon)` (`route_km ≤ 1.45 × direct_km`). `UDZ → BPL` now cleanly returns **Mandasor (`MDS`, `404.2 km`, `122 min SAFE`)**. |
+| Connecting train search for **Udaipur → Bhopal** initially returned **Etawah (`ETUE`, UP)** and **Barddhaman (`BWN`, West Bengal)** as transfer hubs. | `stops.distance` in `railvaani.db` is sparse/`null`, so naive SQL self-joins returned the first arbitrary rows in index order. | Implemented a **Haversine geographic corridor filter** on `stations(lat, lon)` (`route_km <= 1.45 * direct_km`). `UDZ → BPL` now cleanly returns **Mandasor (`MDS`, `404.2 km`, `122 min SAFE`)**. |
 | Asking *"मुझे उदयपुर से भोपाल जाना है"* left the map stuck on the previous train (`19216 · Saurashtra Express`). | `syncMapFromResponse()` only inspected `live_status` and `trains`, ignoring the new `connections[]` array. | Updated `syncMapFromResponse()` to load `connections[0].leg1.train_number` automatically, added **View Leg 1 Map / View Leg 2 Map** buttons, and added a `routeRequest` race-condition guard. |
 | iPhone Safari & plain-HTTP LAN testing risked broken audio uploads or missing `crypto.randomUUID`. | `MediaRecorder` outputs `mp4` on Safari, and `crypto.randomUUID()` requires a secure context. | Added MIME-aware `voice.mp4` / `voice.webm` detection and a safe `uid()` fallback for local phone testing. |
 | Idle Render free-tier spin-down showed a raw `Failed to fetch` error banner. | Browser network exceptions surfaced verbatim without context. | Wrapped all fetches in a typed `api<T>()` helper catching network failures and `502`/`503`/`504` with a clear server wake-up notice and amber status dot. |
+| Community tester **`fat_ball`** reported **Bandel → Tribeni** returning an express train where only suburban locals stop. | Local/suburban EMU stops and tool-skip edge cases need a strict DB-presence guardrail. | Logged under [Known Limitations](#privacy-grounding--honest-limits) for Day 4 deterministic DB verification & forced-tool guardrail fix. |
 
 ---
 
@@ -110,18 +116,19 @@ Actual end-to-end timings captured from live production screenshots (Render free
 
 ## How Sarvam AI Is Used
 
-Every core language and voice step in RailVaani runs on **Sarvam AI** — no filler integrations:
+Every core language, voice, and document-reading step in RailVaani runs on **Sarvam AI** — no filler integrations:
 
 | Sarvam Product | Role in RailVaani | Model / API Used | File |
 |---|---|---|---|
 | **Saaras v4** | Auto-detects spoken language across 11 Indian languages and transcribes passenger audio (with 25s mobile guard). | `saaras:v4` · `client.speech_to_text.transcribe` | `backend/services/agent_pipeline.py` |
 | **Sarvam 105B** | Multi-turn conversation memory, intent detection, tool calling across 7 deterministic tools, and natural spoken-friendly summaries. | `sarvam-105b-conversations` · `client.chat.completions` | `backend/services/agent_pipeline.py` |
 | **Bulbul v4 Flash** | Synthesizes crisp `24kHz` natural voice responses in the user's detected/selected language (`shubh_enhi_ads` default speaker). | `bulbul:v4-flash` · `client.text_to_speech.convert` | `backend/services/agent_pipeline.py` |
+| **Document AI** | Parses uploaded IRCTC ticket PDFs/images asynchronously into structured Markdown before deterministic SQLite verification + live RailRadar tracking. | `client.doc_ai.parse` · `get_status` · `get_download_url` | `backend/services/ticket_parser.py` |
 | **Sarvam Prism** | Credited in the hackathon product evaluation for routing/verification architecture exploration. | Tracked in project evaluation | — |
 
 ---
 
-## Engineering Highlight: Haversine Corridor Filter
+## Engineering Highlight 1: Haversine Corridor Filter
 
 Indian Railways has **416,637 stop rows** in `railvaani.db`, and the `stops.distance` column is frequently `NULL`. A naive 2-leg SQL self-join (`origin → hub → destination`) produced absurd detours like routing **Udaipur → Bhopal** through **Barddhaman (`BWN`, West Bengal)** (~2,900 km!).
 
@@ -129,7 +136,10 @@ RailVaani fixes this deterministically with **zero external geospatial libraries
 
 1. Look up `(lat, lon)` for origin and destination from the `stations` table.
 2. Compute great-circle **direct distance** using the Haversine formula:
-   $$d = 2R \cdot \operatorname{atan2}\left(\sqrt{a},\ \sqrt{1-a}\right)$$
+   ```text
+   a = sin²(Δlat / 2) + cos(lat₁) · cos(lat₂) · sin²(Δlon / 2)
+   d = 2R · atan2(√a, √(1 − a))   where R = 6371 km
+   ```
 3. Pre-filter candidate hubs in SQL via a latitude/longitude bounding box for millisecond performance.
 4. Keep only hub stations satisfying:
    - `leg1_km >= 30` and `leg2_km >= 30`
@@ -140,7 +150,7 @@ RailVaani fixes this deterministically with **zero external geospatial libraries
    if buffer_mins < 0:
        buffer_mins += 1440
    ```
-6. Classify each transfer using China 12306-inspired safety thresholds:
+6. Classify each transfer using Railway 12306-inspired safety thresholds:
    - **`SAFE`**: `60–360 min`
    - **`TIGHT`**: `35–59 min`
    - **`RISKY`**: `< 35 min` (excluded by default unless `min_buffer_mins` is lowered)
@@ -157,20 +167,48 @@ RailVaani fixes this deterministically with **zero external geospatial libraries
 
 ---
 
+## Engineering Highlight 2: IRCTC Ticket Scanner (`Document AI`)
+
+Passengers often receive their ticket as a PDF or WhatsApp screenshot. Instead of asking them to type a 5-digit train number manually, RailVaani lets them tap the **Paperclip** icon right inside the chat bar and upload the ticket directly.
+
+### How `backend/services/ticket_parser.py` Works
+
+1. **Validate Upload:** `POST /api/analyze-ticket` checks the uploaded MIME type (`application/pdf`, `image/jpeg`, `image/jpg`, `image/png`, `image/tiff`).
+2. **Submit Async Job to Sarvam Document AI:** Calls the exact `sarvamai` SDK v0.1.52+ signature:
+   ```python
+   job = client.doc_ai.parse(
+       file=[(filename, file_obj, content_type)],
+       language="en-IN",
+       output_format="md",
+   )
+   ```
+3. **Poll Until Terminal State:** Polls `client.doc_ai.get_status(job_id=job.job_id)` until status reaches one of `{"completed", "partially_completed", "failed", "rejected"}`.
+4. **Extract Markdown Content:** Downloads the output ZIP via `client.doc_ai.get_download_url(job_id=...)` and extracts the `.md` text (with `client.doc_ai.get_results(job_id=...)` fallback).
+5. **Zero-Hallucination SQLite Verification:** Uses deterministic regex matching to find candidate 5-digit train numbers and uppercase station codes, then verifies every extracted candidate directly against `railvaani.db` (`trains` and `stations`). Unverified tokens are discarded.
+6. **Live GPS Enrichment:** Once a verified train number is found, RailVaani fetches live status via `railradar_client.py` (60s TTL cache) and returns both structured `ticket_verified` metadata and map-ready route plotting.
+7. **Perforated Ticket UI:** `frontend/src/app/page.tsx` displays a tactile **`TICKET VERIFIED`** card right inside the chat stream and lets the user view the train route on the dark emerald Leaflet map in one tap.
+
+> **Document AI limits:** Supports PDF, JPEG, PNG, and TIFF (provider caps: up to 20 pages / 100 MiB). Use single-page IRCTC e-tickets or clear mobile screenshots for fastest turnaround.
+
+---
+
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U["Passenger (Mobile / Desktop)"] --> FE["Next.js 15 + Tailwind v4<br/>(Vercel)"]
-    FE -->|"Voice (max 25s) / Text / Direct REST"| BE["FastAPI v1.3.0<br/>(Render Singapore)"]
+    U["Passenger (Mobile / Desktop)"] --> FE["Next.js 16 + Tailwind v4<br/>(Vercel)"]
+    FE -->|"Voice (max 25s) / Text / REST"| BE["FastAPI v1.3.0<br/>(Render Singapore)"]
+    FE -->|"IRCTC PDF / Image"| DOC["Sarvam Document AI<br/>(ticket_parser.py)"]
 
     BE -->|"Audio"| ASR["Sarvam Saaras v4<br/>(ASR + Lang Detect)"]
     ASR --> LLM["Sarvam 105B<br/>(Tool-Calling Agent)"]
     BE -->|"Text"| LLM
 
-    LLM --> T1["SQLite railvaani.db<br/>(8,990 stations · 5,208 trains · 416,637 stops)"]
+    DOC --> T1["SQLite railvaani.db<br/>(8,990 stations · 5,208 trains · 416,637 stops)"]
+    DOC --> T3["RailRadar Live API<br/>(60s TTL Cache)"]
+    LLM --> T1
     LLM --> T2["Haversine Corridor Engine<br/>(SAFE / TIGHT / RISKY)"]
-    LLM --> T3["RailRadar Live API<br/>(60s TTL Cache)"]
+    LLM --> T3
     LLM --> T4["Explore India JSON<br/>(22 verified destinations)"]
 
     T1 --> LLM
@@ -180,6 +218,7 @@ flowchart LR
 
     LLM -->|"Top 2-3 trains (<55 words)"| TTS["Sarvam Bulbul v4 Flash<br/>(24kHz WAV Base64)"]
     TTS --> FE
+    DOC --> FE
     FE --> MAP["Leaflet Dark Emerald Map<br/>+ Ordered StopTimeline"]
 ```
 
@@ -245,6 +284,14 @@ Returns: `reply_text`, `transcript`, `user_text`, `user_transcript`, `language_c
 ### `POST /api/voice-turn`
 Accepts `multipart/form-data` with `file` (or `audio`), optional `language_code`, and JSON-encoded `history`. Runs `Saaras v4 → Sarvam 105B → Bulbul v4 Flash` and returns the same unified response shape. Clips exceeding 30s return a friendly `HTTP 400` instead of raw provider headers.
 
+### `POST /api/analyze-ticket`
+Accepts `multipart/form-data` with `file` (`application/pdf`, `image/jpeg`, `image/jpg`, `image/png`, `image/tiff`) and optional `language` (defaults to `"en-IN"`). Runs `Sarvam Document AI → SQLite verification → RailRadar live status` and returns structured `ticket_verified` metadata, live delay info, and map-ready train details.
+```bash
+curl.exe -X POST https://railvaani.onrender.com/api/analyze-ticket \
+  -F "file=@ticket.pdf" \
+  -F "language=en-IN"
+```
+
 ### `GET /api/connecting`
 Zero-Sarvam-credit direct endpoint for Haversine-filtered connecting train tickets.
 ```bash
@@ -272,7 +319,7 @@ The frontend (`frontend/src/app/page.tsx` + `frontend/src/app/globals.css`) reje
 
 - **Palette:** Deep midnight railway emerald (`#041612` / `#061d17`), warm ticket cardstock (`#f4f3ee`), deep ink (`#06231b`), signal emerald (`#10b981` for LIVE/SAFE), brass amber (`#f59e0b` for TIGHT/Rajdhani/focus), and coral red (`#ef4444` for RISKY/recording).
 - **Atmosphere:** Inline SVG `.timetable` grid watermark with sleeper ticks and vanishing perspective tracks leading to a glowing amber signal lamp.
-- **Tactile E-Ticket Cards:** CSS `radial-gradient` punched side notches (`.ticket`), dashed tear lines (`.tear`), inline barcode strips, subtle hover-straightening tilt on landing cards, and split-route Leg 1 / Leg 2 transfer cards with **View Leg Map** controls.
+- **Tactile E-Ticket Cards:** CSS `radial-gradient` punched side notches (`.ticket`), dashed tear lines (`.tear`), inline barcode strips, subtle hover-straightening tilt on landing cards, perforated **`TICKET VERIFIED`** Document AI cards, and split-route Leg 1 / Leg 2 transfer cards with **View Leg Map** controls.
 - **Accessibility & Motion:** High-contrast `:focus-visible` amber rings, `aria-live="polite"` chat updates, `role="alert"` friendly errors, full native language names in selector, and complete `@media (prefers-reduced-motion: reduce)` support.
 - **Responsive Layout:** Built with `h-dvh` for mobile browsers, featuring a clean map/timeline toggle drawer below `1024px` and a permanent side-by-side Route View panel on desktop.
 
@@ -289,7 +336,7 @@ The frontend (`frontend/src/app/page.tsx` + `frontend/src/app/globals.css`) reje
 | `mr-IN` | मराठी | कुठे जायचं आहे? फक्त सांगा. |
 | `gu-IN` | ગુજરાતી | ક્યાં જવું છે? બસ બોલો. |
 | `te-IN` | తెలుగు | ఎక్కడికి వెళ్ళాలి? చెప్పండి. |
-| `kn-IN` | ಕನ್ನಡ | எಲ್ಲಿಗೆ ಹೋಗಬೇಕು? ಹೇಳಿ. |
+| `kn-IN` | ಕನ್ನಡ | ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು? ಹೇಳಿ. |
 | `ml-IN` | മലയാളം | എങ്ങോട്ടാണ് യാത്ര? പറയൂ. |
 | `pa-IN` | ਪੰਜਾਬੀ | ਕਿੱਥੇ ਜਾਣਾ ਹੈ? ਬੱਸ ਦੱਸੋ। |
 | `od-IN` | ଓଡ଼ିଆ | କେଉଁଠାକୁ ଯିବେ? କେବଳ କୁହନ୍ତୁ। |
@@ -301,13 +348,15 @@ The frontend (`frontend/src/app/page.tsx` + `frontend/src/app/globals.css`) reje
 ## Privacy, Grounding & Honest Limits
 
 - **API Keys Stay Server-Side:** `SARVAM_API_KEY` and `RAILRADAR_API_KEY` live exclusively in backend environment variables.
+- **Ephemeral Ticket Processing:** Uploaded IRCTC ticket PDFs/images are processed in-memory/temporarily for Document AI parsing and are not persisted in a database or committed to Git.
 - **Browser-Local Chat History:** Conversation history (stripped of `audioBase64` to avoid storage quota issues) and selected language stay in `localStorage` (`railvaani_chat_v1`). Clicking **New journey** resets the session view cleanly.
 - **Known Limitations (Honest Disclosure):**
-  1. **Occasional Tool-Skip Guardrail Needed:** In one live Hindi voice test (*"ओके, मुझे जयपुर से नासिक जाना है"*), `Sarvam 105B` answered in `406.2 ms` without calling `search_trains`. Because no tool ran, no train cards appeared and the reply wasn't grounded — our expandable **Who checked this** badge explicitly warns *"No tool calls were reported for this reply."* Fixing this via a deterministic route-intent pre-check / forced tool retry is top of the Day 4 list.
-  2. **Schedule-Only Connecting Buffers:** `find_connecting_trains` currently computes buffers from scheduled timings (not yet subtracting live RailRadar Leg 1 delay).
-  3. **Saaras v4 REST Limit:** Voice clips are capped at 25 seconds on the frontend (30s provider REST limit).
-  4. **Duplicate Train Pairs on Nearby Stops:** In `UDZ → BPL`, `19658 → 19711` can appear at adjacent stops (`MDS`, `PIP`, `MLG`); deduplicating by `(l1_train, l2_train)` will surface even more distinct train pairs.
-  5. **Free-Tier Cold Start:** Render free tier sleeps after idle periods (~15–45s wake-up).
+  1. **Occasional Tool-Skip Guardrail Needed:** In one live Hindi voice test (*"ओके, मुझे जयपुर से नासिक जाना है"*), `Sarvam 105B` answered in `406.2 ms` without calling `search_trains`. Because no tool ran, no train cards appeared and the reply wasn't grounded — our expandable **Who checked this** badge explicitly warns *"No tool calls were reported for this reply."* Fixing this via a deterministic route-intent pre-check / forced tool retry is planned next.
+  2. **Suburban / Local-Only Stops (`fat_ball` report):** Community testing flagged **Bandel → Tribeni** returning an express train where only suburban locals halt. Checking `railvaani.db` coverage for suburban EMUs and enforcing strict DB-only replies is queued alongside the tool-skip guardrail.
+  3. **Schedule-Only Connecting Buffers:** `find_connecting_trains` currently computes buffers from scheduled timings (not yet subtracting live RailRadar Leg 1 delay).
+  4. **Saaras v4 REST Limit:** Voice clips are capped at 25 seconds on the frontend (30s provider REST limit).
+  5. **Duplicate Train Pairs on Nearby Stops:** In `UDZ → BPL`, `19658 → 19711` can appear at adjacent stops (`MDS`, `PIP`, `MLG`); deduplicating by `(l1_train, l2_train)` will surface even more distinct train pairs.
+  6. **Free-Tier Cold Start:** Render free tier sleeps after idle periods (~15–45s wake-up).
 
 ---
 
@@ -315,7 +364,7 @@ The frontend (`frontend/src/app/page.tsx` + `frontend/src/app/globals.css`) reje
 
 ### Prerequisites
 - Python `3.10+`
-- Node.js `18+` (Next.js 15)
+- Node.js `18+` (Next.js 16 Turbopack)
 - A Sarvam AI API key (`SARVAM_API_KEY`) and optional RailRadar key
 
 ### 1. Clone & Install Backend (Windows PowerShell)
@@ -354,6 +403,9 @@ Open **`http://localhost:3000`**.
 
 ### 3. Quick Backend Sanity Checks
 ```powershell
+# Syntax-check backend files before pushing
+python -m py_compile backend\main.py backend\services\ticket_parser.py
+
 # Test Haversine connecting trains directly (zero API credits)
 python backend/services/train_tools.py
 
@@ -367,8 +419,8 @@ python -c "import sys; sys.path.append('backend'); from services.agent_pipeline 
 
 | Layer | Platform | Settings |
 |---|---|---|
-| **Backend API** | Render (Singapore, Free tier) | Root/Start: `uvicorn main:app --host 0.0.0.0 --port $PORT` · Env: `SARVAM_API_KEY`, `FRONTEND_ORIGIN=https://railvaani.vercel.app` (no trailing slash) |
-| **Frontend UI** | Vercel (Next.js 15) | Root Directory: `frontend` · Env: `NEXT_PUBLIC_API_URL=https://railvaani.onrender.com` |
+| **Backend API** | Render (Singapore, Free tier) | Start: `uvicorn main:app --host 0.0.0.0 --port $PORT` · Env: `SARVAM_API_KEY`, `FRONTEND_ORIGIN=https://railvaani.vercel.app` (no trailing slash) |
+| **Frontend UI** | Vercel (Next.js 16 Turbopack) | Root Directory: `frontend` · Env: `NEXT_PUBLIC_API_URL=https://railvaani.onrender.com` |
 
 ---
 
@@ -385,6 +437,7 @@ Railvaani/
 │   ├── services/
 │   │   ├── agent_pipeline.py        # Saaras v4 + Sarvam 105B (7 tools) + Bulbul v4 Flash
 │   │   ├── railradar_client.py      # Live GPS status & fare client (60s TTL cache)
+│   │   ├── ticket_parser.py         # Sarvam Document AI IRCTC ticket parser & DB verifier
 │   │   └── train_tools.py           # SQLite search, Haversine connecting trains, Explore India
 │   ├── main.py                      # FastAPI v1.3.0 routes & friendly error handling
 │   └── requirements.txt
@@ -393,7 +446,7 @@ Railvaani/
         ├── app/
         │   ├── globals.css          # Editorial railway theme, .ticket masks, Leaflet overrides
         │   ├── layout.tsx
-        │   └── page.tsx             # Hero, 11-lang switcher, chat, E-tickets, transparency pill
+        │   └── page.tsx             # Hero, 11-lang switcher, chat, ticket scanner, E-tickets
         └── components/
             ├── RouteMap.tsx         # Dynamic Leaflet dark emerald map + pulsing live dot
             └── StopTimeline.tsx     # Ordered halt timeline component
@@ -403,17 +456,17 @@ Railvaani/
 
 ## Demo & Testing Videos
 
-- **Product Demo Video (YouTube):** https://youtu.be/9aU9Ltmk4b4
-- **Checkpoint 3 — Stranger Test (Unscripted Mobile Test):** https://youtube.com/shorts/dQURJBwC_FQ?feature=share
+- **Product Demo Video (YouTube):** [youtu.be/9aU9Ltmk4b4](https://youtu.be/9aU9Ltmk4b4)
+- **Checkpoint 3 — Stranger Test (Unscripted Mobile Test):** [youtube.com/shorts/dQURJBwC_FQ](https://youtube.com/shorts/dQURJBwC_FQ?feature=share)
 
 ---
 
 ## Roadmap
 
-- [ ] **Deterministic Tool-Call Guardrail:** Force `search_trains` / `find_connecting_trains` whenever a message contains a route transition so `Sarvam 105B` never answers schedules from memory.
+- [x] **IRCTC Ticket Scanner (`Document AI`):** Upload a ticket PDF/screenshot → extract train number and station codes via Sarvam Document AI → verify against `railvaani.db` → launch live GPS tracking and route map in one tap.
+- [ ] **Deterministic Tool-Call Guardrail:** Force `search_trains` / `find_connecting_trains` whenever a message contains a route transition so `Sarvam 105B` never answers schedules from memory (also resolving `fat_ball`'s **Bandel → Tribeni** edge case).
 - [ ] **Live Delay-Adjusted Transfer Safety:** Subtract live RailRadar Leg 1 delay from `buffer_mins` (`effective_buffer = buffer_mins - leg1_delay`) to downgrade `SAFE → TIGHT → RISKY` in real time.
 - [ ] **Unique Train-Pair Deduplication:** Deduplicate connecting results by `(l1_train, l2_train)` so all 5 split-route cards offer distinct train combinations.
-- [ ] **IRCTC Ticket Scanner (`Document AI`):** Upload a ticket PDF/screenshot → extract train number, boarding station, and date → launch live GPS tracking and route map in one tap.
 - [ ] **Keep-Alive Ping:** Configure a free 10-minute ping (`cron-job.org` / `UptimeRobot`) on `/health` so judges never hit a Render cold start.
 - [ ] **Last-Mile Tips:** Add concise auto/metro/bus arrival hints to Explore India destination cards.
 
@@ -423,8 +476,10 @@ Railvaani/
 
 Built solo by **Prince Singh Rao** (`prince29-dev`) for the **Sarvam AI Year-End Hackathon 2026** (**Open Initiative** track · Dec 25–30, 2026).
 
-- Powered by **[Sarvam AI](https://www.google.com/search?q=https%3A%2F%2Fwww.sarvam.ai)** (`Saaras v4`, `Sarvam 105B`, `Bulbul v4 Flash`)
+- Powered by **[Sarvam AI](https://www.google.com/search?q=https%3A%2F%2Fwww.sarvam.ai)** (`Saaras v4`, `Sarvam 105B`, `Bulbul v4 Flash`, `Document AI`)
 - Live status & fare feeds via **RailRadar**
 - Maps rendered with **Leaflet** & **OpenStreetMap** contributors
 - Connecting-route buffer design inspired by **Railway 12306** transfer rules and **ConfirmTkt** split-route alternates
+- Peer feedback & swap review during **Checkpoint 4: Swap and Cheer** (`VidyaVaani`) and community testing by **`fat_ball`**
+
 
