@@ -1,6 +1,6 @@
-&lt;div align=&quot;center&quot;&gt;
+<div align="center">
 
-&lt;img src=&quot;frontend/public/icon-192.png&quot; alt=&quot;RailVaani&quot; width=&quot;84&quot; height=&quot;84&quot; /&gt;
+<img src="frontend/public/icon-192.png" alt="RailVaani" width="84" height="84" />
 
 # RailVaani
 
@@ -10,23 +10,23 @@ Speak in any of 11 Indian languages, or drop an IRCTC ticket. RailVaani checks 4
 
 [Open the live app →](https://railvaani.vercel.app) · [Watch the demo →](https://youtu.be/M1aIDhoCENI) · [Architecture](#architecture) · [How Sarvam is used](#how-sarvam-is-used)
 
+[https://img.shields.io/badge/Sarvam%20105B-grounds%20%26%20reasons-0b3d2e?style=flat-square&labelColor=1f2937]
+[https://img.shields.io/badge/Saaras%20v4-listens%20(11%20langs]-0b3d2e?style=flat-square&labelColor=1f2937)
+[https://img.shields.io/badge/Bulbul%20v4%20Flash-speaks%20back-d97706?style=flat-square&labelColor=1f2937]
+[https://img.shields.io/badge/Document%20AI-reads%20IRCTC%20tickets-d97706?style=flat-square&labelColor=1f2937]
+[https://img.shields.io/badge/Mayura-translates%20alerts-0b3d2e?style=flat-square&labelColor=1f2937]
 
+[https://img.shields.io/badge/Next.js%2016-PWA-000000?style=flat-square&logo=nextdotjs]
+[https://img.shields.io/badge/FastAPI-v1.4.0-009688?style=flat-square&logo=fastapi&logoColor=white]
+[https://img.shields.io/badge/SQLite-416%2C637%20stops-003B57?style=flat-square&logo=sqlite&logoColor=white]
+[https://img.shields.io/badge/Vercel-live-000000?style=flat-square&logo=vercel]
+[https://img.shields.io/badge/Render-live-46E3B7?style=flat-square&logo=render&logoColor=black]
 
+<br />
 
+<img src="docs/hero-strip.png" alt="RailVaani — Mobile Home, Verified Trains, Try Asking, Demo Trips, and 5-Step Sarvam Pipeline" width="100%" />
 
-
-
-
-
-
-
-
-
-&lt;br /&gt;
-
-&lt;img src=&quot;docs/hero-strip.png&quot; alt=&quot;RailVaani — Home, Live RouteMap, Gujarati Voice, and 3.8s IRCTC Ticket Verification&quot; width=&quot;100%&quot; /&gt;
-
-&lt;/div&gt;
+</div>
 
 > RailVaani is an independent voice companion for Indian Railways schedules, live tracking, and ticket verification. It doesn't book tickets, hold payments, or claim live GPS status when a train hasn't been checked.
 
@@ -167,11 +167,10 @@ Open `http://localhost:3000`.
 
 ---
 
-&lt;div align=&quot;center&quot;&gt;
+<div align="center">
 
 Built solo by **Prince Singh Rao** (`@prince29-dev`) for the **Sarvam AI Year-End Hackathon 2026** (Open Initiative Track).
 
-&lt;/div&gt;
-
+</div>
 
 
