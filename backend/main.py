@@ -1,9 +1,9 @@
 import json
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import Optional
-from services.ticket_parser import parse_ticket_document
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
@@ -11,17 +11,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from services.agent_pipeline import run_chat_turn, run_voice_turn
+from services.dictate_service import dictate_railway_query
+from services.ticket_parser import parse_ticket_document
 from services.train_tools import (
     DB_PATH,
     explore_india_destinations,
     find_connecting_trains,
     get_reachable_places,
 )
+from services.translator import translate_text
+from services.voice_clone import clone_and_speak
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=True)
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 app = FastAPI(title="RailVaani API", version=APP_VERSION)
 
 # Allow localhost during dev + your Vercel URL in production via FRONTEND_ORIGIN
@@ -48,6 +52,13 @@ class ChatTurnRequest(BaseModel):
     language: Optional[str] = None
     history: Optional[list[dict]] = None
     with_audio: bool = True
+
+
+class TranslateRequest(BaseModel):
+    text: str
+    target_language_code: str
+    source_language_code: str = "en-IN"
+    colloquial: bool = True
 
 
 @app.get("/health")
@@ -285,3 +296,61 @@ async def analyze_ticket_endpoint(
             status_code=500,
             detail="Could not parse this ticket right now. Please try a clearer PDF or screenshot.",
         )
+
+
+@app.post("/api/translate")
+def translate_endpoint(req: TranslateRequest):
+    try:
+        return translate_text(
+            text=req.text,
+            target_language_code=req.target_language_code,
+            source_language_code=req.source_language_code,
+            colloquial=req.colloquial,
+        )
+    except Exception as exc:
+        print(f"[translate error] {exc}")
+        raise HTTPException(status_code=500, detail=f"Translation failed: {type(exc).__name__}")
+
+
+@app.post("/api/dictate")
+async def dictate_endpoint(
+    file: UploadFile = File(...),
+    language_code: str = Form("hi-IN"),
+):
+    suffix = os.path.splitext(file.filename or "audio.webm")[1] or ".webm"
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await file.read())
+            tmp_path = tmp.name
+        return dictate_railway_query(tmp_path, language_code=language_code)
+    except Exception as exc:
+        print(f"[dictate error] {exc}")
+        raise HTTPException(status_code=500, detail=f"Dictate failed: {type(exc).__name__}")
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+@app.post("/api/voice-clone")
+async def voice_clone_endpoint(
+    file: UploadFile = File(...),
+    text: str = Form(...),
+    language_code: str = Form("hi-IN"),
+    consent: str = Form("false"),
+):
+    if consent.lower() not in {"true", "1", "yes"}:
+        raise HTTPException(status_code=400, detail="Explicit voice consent is required.")
+    suffix = os.path.splitext(file.filename or "sample.wav")[1] or ".wav"
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await file.read())
+            tmp_path = tmp.name
+        result = clone_and_speak(tmp_path, text=text, language_code=language_code)
+        if not result.get("ok"):
+            raise HTTPException(status_code=503, detail=result.get("error"))
+        return result
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.remove(tmp_path)
