@@ -44,7 +44,7 @@ Speak in any of 11 Indian languages, or drop an IRCTC ticket. RailVaani checks 4
 | **Backend Health (`v1.4.0`)** | https://railvaani.onrender.com/health | FastAPI on Render (Singapore) — returns version & DB status | 
 | **Source Repository** | https://github.com/prince29-dev/Railvaani | Open Initiative Track — Sarvam AI Year-End Hackathon 2026 | 
 
-## The Problem
+## What RailVaani does
 
 Over two crore people ride Indian Railways every day, yet checking a train online still feels designed for power users:
 
@@ -56,7 +56,7 @@ Over two crore people ride Indian Railways every day, yet checking a train onlin
 
 Most passengers don't think in station codes. They want to speak out loud — *"जयपुर से दिल्ली की ट्रेन बताइए"* or *"અમદાવાદથી નવી દિલ્હી"* — or upload a photo of their IRCTC ticket and immediately see their verified route, stops, and spoken summary.
 
-## What RailVaani Does
+## How Sarvam is used
 
 RailVaani is a single, grounded voice-first railway desk. Every train number, departure time, station code, and stop list is resolved against a local **416,637-stop SQLite timetable database** before the language model ever writes a reply.
 
@@ -349,5 +349,6 @@ Sarvam AI Year-End Hackathon 2026 · Open Initiative Track
 
 </div>
 
+</div>
 
 
