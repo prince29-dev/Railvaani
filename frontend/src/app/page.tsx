@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Loader2, Map as MapIcon, Mic, Paperclip, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
 import StopTimeline from "@/components/StopTimeline";
+import TryEveryPart from "@/components/TryEveryPart";
 import type { LiveBadgeInfo, RouteStop } from "@/components/RouteMap";
 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), {
@@ -400,6 +401,38 @@ export default function RailVaaniPage() {
     }
   }
 
+  async function tryTranslateDemo() {
+    if (busy) return;
+    const sample = "Train 12964 Mewar Express is currently on time from Udaipur City to Hazrat Nizamuddin.";
+    const target = language === "en-IN" ? "hi-IN" : language;
+    setError(null);
+    setStages(["Translating live alert with Sarvam Translate…"]);
+    const t0 = performance.now();
+    try {
+      const data = await api<{ translated_text: string; model: string; cached?: boolean }>("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: sample, source_language_code: "en-IN", target_language_code: target }),
+      });
+      setMessages((p) => [
+        ...p,
+        { id: uid(), role: "user", text: `Translate (${target}): ${sample}` },
+        {
+          id: uid(),
+          role: "assistant",
+          text: data.translated_text,
+          lang: target,
+          latency: { total_ms: Math.round(performance.now() - t0) },
+          toolCalls: [{ tool: "POST /api/translate", args: { model: data.model, target_language_code: target, cached: data.cached } }],
+        },
+      ]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : WAKING);
+    } finally {
+      setStages(null);
+    }
+  }
+
   function resetChat() {
     routeRequest.current++;
     audioRef.current?.pause();
@@ -572,6 +605,14 @@ export default function RailVaaniPage() {
               </ol>
             </div>
           </section>
+          <TryEveryPart
+            onLiveTrain={() => void sendText("12964 मेवाड़ एक्सप्रेस अभी कहाँ है और कितनी लेट है?", "hi-IN")}
+            onConnecting={() => void direct("connecting")}
+            onScanTicket={() => ticketInputRef.current?.click()}
+            onVoice={() => void toggleRecording()}
+            onTranslate={() => void tryTranslateDemo()}
+            onExplore={() => void direct("explore")}
+          />
         </main>
       ) : (
         <div className="flex min-h-0 flex-1">
