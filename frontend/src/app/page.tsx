@@ -31,6 +31,15 @@ const LANGS: [string, string, string, string, string][] = [
   ["od-IN", "ଓଡ଼ିଆ", "କେଉଁଠାକୁ ଯିବେ?", "କେବଳ କୁହନ୍ତୁ।", "ଲାଇଭ୍ ସ୍ଥିତି, ସିଧାସଳଖ ଓ ସଂଯୋଗୀ ଟ୍ରେନ୍।"],
 ];
 
+const QUICK = [
+  ["Live status", "Where is train 12964 right now?"],
+  ["Direct trains", "Udaipur to Delhi tonight"],
+  ["With a change", "Udaipur to Bhopal with a connection"],
+  ["Hidden gems", "Offbeat places to visit by rail in December"],
+  ["தமிழ்", "சென்னையிலிருந்து பெங்களூரு ரயில்கள்"],
+  ["हिन्दी", "जयपुर के लिए सुबह की ट्रेन"],
+];
+
 const STEPS = [
   ["Listen", "Saaras v4 ASR", "11 Indian languages, auto-detected, with a 25s mobile guard."],
   ["Route and verify", "Local SQLite + Haversine", "8,990 stations, 5,208 trains and 416,637 stops, filtered to the travel corridor."],
@@ -58,25 +67,13 @@ interface ExploreItem {
 interface LatencyInfo { asr_ms?: number; llm_ms?: number; tts_ms?: number; total_ms?: number }
 interface ToolCall { tool: string; args: Record<string, unknown> }
 interface TicketVerified {
-  pnr?: string | null;
-  journey_date?: string | null;
-  travel_class?: string | null;
-  train?: {
-    train_number: string;
-    train_name: string;
-    type?: string;
-    source_code?: string;
-    dest_code?: string;
-  } | null;
+  pnr?: string | null; journey_date?: string | null; travel_class?: string | null;
+  train?: { train_number: string; train_name: string; type?: string; source_code?: string; dest_code?: string } | null;
   matched_stations?: { code: string; name: string; state?: string }[];
 }
 interface TicketResponse {
-  job_id: string;
-  filename: string;
-  verified: TicketVerified;
-  live_status?: LiveBadgeInfo | null;
-  timings?: LatencyInfo;
-  tool_calls?: ToolCall[];
+  job_id: string; filename: string; verified: TicketVerified; live_status?: LiveBadgeInfo | null;
+  timings?: LatencyInfo; tool_calls?: ToolCall[];
 }
 interface TurnResponse {
   reply_text: string; transcript?: string; user_transcript?: string; user_text?: string;
@@ -134,6 +131,7 @@ export default function RailVaaniPage() {
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [wide, setWide] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [tick, setTick] = useState(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -178,7 +176,9 @@ export default function RailVaaniPage() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const slim = messages.map(({ audioBase64: _audio, ...rest }) => rest);
+      const slim = messages.map(({ audioBase64: _audio, ticket, ...rest }) => ({
+        ...rest, ticket: ticket && { ...ticket, pnr: null },
+      }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ messages: slim, language, selectedTrain }));
     } catch {
       // ignore quota errors
@@ -195,6 +195,12 @@ export default function RailVaaniPage() {
     const id = setInterval(() => setStage((s) => Math.min(s + 1, stages.length - 1)), 1500);
     return () => clearInterval(id);
   }, [stages]);
+
+  useEffect(() => {
+    if (started || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = setInterval(() => setTick((t) => t + 1), 5000);
+    return () => clearInterval(id);
+  }, [started]);
 
   function clearRecordingTimers() {
     if (autoStopTimerRef.current) clearTimeout(autoStopTimerRef.current);
@@ -368,42 +374,29 @@ export default function RailVaaniPage() {
   }
 
   async function uploadTicket(file: File) {
-    if (busy || !file) return;
+    if (busy) return;
     setError(null);
     setMessages((p) => [...p, { id: uid(), role: "user", text: `Uploaded ticket: ${file.name}` }]);
-    setStages([
-      "Uploading ticket to Sarvam Document AI…",
-      "Parsing tables & text…",
-      "Verifying train number in SQLite…",
-      "Checking live RailRadar GPS…",
-    ]);
+    setStages(["Uploading ticket to Sarvam Document AI…", "Parsing tables & text…", "Verifying train number in SQLite…", "Checking live RailRadar GPS…"]);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("language", language);
       const data = await api<TicketResponse>("/api/analyze-ticket", { method: "POST", body: form });
-      const tr = data.verified?.train;
+      const v = data.verified;
+      const tr = v?.train;
       const summary = tr
-        ? `Ticket verified for ${tr.train_number} ${tr.train_name}${data.verified.journey_date ? ` (${data.verified.journey_date})` : ""}${data.verified.travel_class ? ` · Class ${data.verified.travel_class}` : ""}. Route plotted on the map.`
+        ? `Ticket verified for ${tr.train_number} ${tr.train_name}${v.journey_date ? ` (${v.journey_date})` : ""}${v.travel_class ? ` · Class ${v.travel_class}` : ""}. Loading its route.`
         : `Parsed ${data.filename}, but could not match a verified 5-digit train number in our database. Try a clearer IRCTC PDF or screenshot.`;
-      setMessages((p) => [
-        ...p,
-        {
-          id: uid(),
-          role: "assistant",
-          text: summary,
-          ticket: data.verified,
-          latency: data.timings,
-          toolCalls: data.tool_calls || [],
-        },
-      ]);
-      if (data.live_status) setLiveInfo(data.live_status);
-      if (tr?.train_number) void loadTrainRoute(tr.train_number, tr.train_name);
+      setMessages((p) => [...p, { id: uid(), role: "assistant", text: summary, ticket: v, latency: data.timings, toolCalls: data.tool_calls || [] }]);
+      if (tr?.train_number) {
+        setLiveInfo(data.live_status ?? null);
+        void loadTrainRoute(tr.train_number, tr.train_name);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not analyze this ticket right now.");
     } finally {
       setStages(null);
-      if (ticketInputRef.current) ticketInputRef.current.value = "";
     }
   }
 
@@ -419,23 +412,24 @@ export default function RailVaaniPage() {
       {error && <div role="alert" className="mb-2 rounded-lg border border-amber-500/50 bg-[#2a1f06] px-3 py-2 text-sm text-amber-100">{error}</div>}
       <form
         onSubmit={(e) => { e.preventDefault(); void sendText(); }}
-        className={`rounded-2xl bg-[#f8fafc] p-2 text-[#06231b] shadow-2xl shadow-black/40 ring-emerald-500 focus-within:ring-4 ${started ? "flex items-center gap-2" : ""}`}
+        className={`rounded-2xl bg-[#f8fafc] p-2 text-[#06231b] shadow-2xl shadow-black/40 ring-emerald-500 focus-within:ring-4 ${started ? "flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap" : ""}`}
       >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           aria-label="Your journey question"
           placeholder={recording ? "Listening…" : "Udaipur → Delhi tonight?"}
-          className={`min-w-0 flex-1 bg-transparent px-3 outline-none focus-visible:outline-none placeholder:text-slate-500 ${started ? "py-2 text-base" : "w-full py-5 text-lg"}`}
+          className={`min-w-0 flex-1 bg-transparent px-3 outline-none placeholder:text-slate-500 focus-visible:outline-none ${started ? "basis-full py-2 text-base sm:basis-0" : "w-full py-5 text-lg"}`}
         />
         <div className="flex items-center justify-end gap-2">
           <input
             ref={ticketInputRef}
             type="file"
-            accept=".pdf,image/png,image/jpeg,image/jpg,image/tiff"
+            accept=".pdf,image/png,image/jpeg,image/tiff"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = "";
               if (f) void uploadTicket(f);
             }}
           />
@@ -444,8 +438,8 @@ export default function RailVaaniPage() {
             onClick={() => ticketInputRef.current?.click()}
             disabled={busy}
             aria-label="Upload IRCTC ticket PDF or photo"
-            title="Upload IRCTC ticket (PDF / Photo)"
-            className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-emerald-900/10 px-3 font-semibold hover:bg-emerald-900/20 disabled:opacity-40"
+            title="Upload IRCTC ticket (PDF / photo)"
+            className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-emerald-900/10 hover:bg-emerald-900/20 disabled:opacity-40"
           >
             <Paperclip className="h-4 w-4" />
           </button>
@@ -480,10 +474,18 @@ export default function RailVaaniPage() {
   const latestAssistant = messages.length - 1;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#041612]">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-emerald-500/20 px-3 sm:px-6">
+    <div className="flex h-dvh flex-col overflow-hidden rosette">
+      <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;600;700&family=Anek+Devanagari:wght@400;600;700&family=Anek+Tamil:wght@400;600;700&family=Anek+Bangla:wght@400;600;700&family=Anek+Gujarati:wght@400;600;700&family=Anek+Telugu:wght@400;600;700&family=Anek+Kannada:wght@400;600;700&family=Anek+Malayalam:wght@400;600;700&family=Anek+Gurmukhi:wght@400;600;700&family=Anek+Odia:wght@400;600;700&display=swap" />
+      <header className="safe-top flex h-14 shrink-0 items-center gap-2 border-b border-emerald-500/20 px-3 sm:px-6">
         <TrainFront className="h-6 w-6 shrink-0 text-amber-500" />
-        <span className="display mr-auto text-lg">RailVaani</span>
+        <span className="display mr-auto text-2xl max-[359px]:text-[0px]">RailVaani</span>
+        {!started && (
+          <nav className="mr-auto hidden gap-8 md:flex">
+            {[["home", "Home"], ["trips", "Demo trips"], ["how", "How it works"]].map(([id, label]) => (
+              <a key={id} href={`#${id}`} className="border-b-2 border-transparent py-1 hover:border-amber-500">{label}</a>
+            ))}
+          </nav>
+        )}
         <span
           title={error === WAKING ? "Server waking up" : "Ready"}
           className={`h-2.5 w-2.5 shrink-0 rounded-full ${error === WAKING ? "bg-amber-500" : "bg-emerald-500 shadow-[0_0_10px_#10b981]"}`}
@@ -503,18 +505,11 @@ export default function RailVaaniPage() {
 
       {!started ? (
         <main className="flex-1 overflow-y-auto">
-          <section className="timetable relative overflow-hidden px-4 pb-14 pt-10 sm:px-10 lg:pt-16">
-            <svg aria-hidden viewBox="0 0 400 500" className="pointer-events-none absolute right-0 top-0 hidden h-full w-2/5 text-emerald-500/25 lg:block" fill="none" stroke="currentColor">
-              <path d="M190 0L40 500M210 0L360 500" strokeWidth="5" />
-              {Array.from({ length: 16 }, (_, i) => {
-                const y = 8 + i * i * 2;
-                return <path key={i} d={`M${180 - y * 0.3} ${y}H${220 + y * 0.3}`} strokeWidth={1 + i / 3} />;
-              })}
-              <circle cx="200" cy="34" r="9" fill="#f59e0b" stroke="none" />
-            </svg>
+          <section id="home" className="relative overflow-hidden px-4 pb-14 pt-10 sm:px-10 lg:pt-16">
             <div className="relative mx-auto max-w-6xl">
-              <div className="max-w-3xl">
-                <h1 lang={lang[0]} className="display text-4xl sm:text-6xl">
+              <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+              <div className="min-w-0">
+                <h1 lang={lang[0]} className="display text-4xl sm:text-7xl">
                   {lang[2]}{" "}
                   <span className="relative inline-block">
                     {lang[3]}
@@ -525,8 +520,26 @@ export default function RailVaaniPage() {
                 </h1>
                 <p lang={lang[0]} className="mb-7 mt-6 text-lg text-emerald-100/80">{lang[4]}</p>
                 {composer}
+                <div className="mt-5 grid grid-cols-2 gap-x-6 sm:grid-cols-3">
+                  {QUICK.map(([label, question]) => (
+                    <button key={label} disabled={busy} onClick={() => setInput(question)} className="border-t border-emerald-100/25 py-3 text-left font-semibold hover:text-amber-300">{label}</button>
+                  ))}
+                </div>
               </div>
-              <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="min-w-0 rotate-1 rounded-2xl border-4 border-amber-500 bg-[#06140f] p-4 shadow-2xl shadow-black/60">
+                <p className="mb-3 flex justify-between text-xl font-bold text-amber-400"><span>पूछिए · Try asking</span><TrainFront aria-hidden className="h-6 w-6" /></p>
+                {[0, 1, 2, 3].map((row) => {
+                  const [label, question] = QUICK[(tick + row) % QUICK.length];
+                  return (
+                    <button key={`${tick}-${row}`} disabled={busy} onClick={() => setInput(question)} style={{ animationDelay: `${row * 90}ms` }} className="flap mb-2 block w-full rounded-md px-3 py-3 text-left last:mb-0">
+                      <span className="block text-xs text-amber-400">{label}</span>
+                      <span className="block truncate text-lg font-semibold">{question}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              </div>
+              <div id="trips" className="mt-16 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 {tickets.map((t) => (
                   <button key={t.head} onClick={() => void t.go()} disabled={busy} className={`${t.tilt} text-left drop-shadow-xl transition-transform duration-200 hover:-translate-y-1 hover:rotate-0 focus-visible:rotate-0`}>
                     <span className="ticket flex h-44 flex-col rounded-lg">
@@ -545,7 +558,7 @@ export default function RailVaaniPage() {
               </div>
             </div>
           </section>
-          <section className="bg-[#061d17] px-4 py-12 sm:px-10">
+          <section id="how" className="bg-[#06231b]/80 px-4 py-12 sm:px-10">
             <div className="mx-auto max-w-6xl">
               <h2 className="display mb-6 text-3xl">Inside How RailVaani Works</h2>
               <ol className="border-t border-emerald-100/20">
@@ -642,7 +655,7 @@ export default function RailVaaniPage() {
                   ))}
 
                   {m.ticket?.train && (
-                    <button onClick={() => showRoute(m.ticket!.train!.train_number, m.ticket!.train!.train_name)} className="w-full max-w-md rounded-lg text-left">
+                    <button onClick={() => showRoute(m.ticket!.train!.train_number, m.ticket!.train!.train_name)} className="block w-full max-w-md rounded-lg text-left">
                       <span className="ticket block rounded-lg px-4 py-3">
                         <span className="flex justify-between gap-2 text-xs font-bold">
                           <span className="rounded bg-emerald-500 px-2 py-0.5 text-emerald-950">TICKET VERIFIED</span>
@@ -685,7 +698,7 @@ export default function RailVaaniPage() {
               )}
               <div ref={bottomRef} />
             </div>
-            <div className="mx-auto w-full max-w-2xl shrink-0 p-3">{composer}</div>
+            <div className="safe-bottom mx-auto w-full max-w-2xl shrink-0 p-3">{composer}</div>
           </main>
 
           {(wide || mapOpen) && (
