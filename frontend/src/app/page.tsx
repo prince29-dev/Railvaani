@@ -1,22 +1,23 @@
-"use client";
 
+"use client";
+ 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Loader2, Map as MapIcon, Mic, Paperclip, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
+import { ChevronDown, Loader2, Map as MapIcon, MessageCircle, Mic, Paperclip, Plus, Send, Square, TrainFront, Volume2, X } from "lucide-react";
 import StopTimeline from "@/components/StopTimeline";
 import TryEveryPart from "@/components/TryEveryPart";
 import type { LiveBadgeInfo, RouteStop } from "@/components/RouteMap";
-
+ 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), {
   ssr: false,
   loading: () => <div className="grid h-full place-items-center text-xs text-emerald-200/60">Loading map…</div>,
 });
-
+ 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const STORAGE_KEY = "railvaani_chat_v1";
 const MAX_RECORD_SECONDS = 25;
 const WAKING = "Waking up the RailVaani server — please wait ~15 seconds and try again.";
-
+ 
 // code, native name, headline (two parts; the second is underlined), subhead
 const LANGS: [string, string, string, string, string][] = [
   ["hi-IN", "हिन्दी", "बोलिए, कहाँ जाना है।", "रेल आपकी भाषा में।", "लाइव स्थिति, सीधी और बदलने वाली ट्रेनें, बस पूछिए।"],
@@ -31,7 +32,38 @@ const LANGS: [string, string, string, string, string][] = [
   ["pa-IN", "ਪੰਜਾਬੀ", "ਕਿੱਥੇ ਜਾਣਾ ਹੈ?", "ਬੱਸ ਦੱਸੋ।", "ਲਾਈਵ ਸਥਿਤੀ, ਸਿੱਧੀਆਂ ਅਤੇ ਜੋੜਨ ਵਾਲੀਆਂ ਰੇਲਾਂ।"],
   ["od-IN", "ଓଡ଼ିଆ", "କେଉଁଠାକୁ ଯିବେ?", "କେବଳ କୁହନ୍ତୁ।", "ଲାଇଭ୍ ସ୍ଥିତି, ସିଧାସଳଖ ଓ ସଂଯୋଗୀ ଟ୍ରେନ୍।"],
 ];
-
+ 
+// English name and region hint, used by the language picker
+const REGIONS: Record<string, [string, string]> = {
+  "hi-IN": ["Hindi", "North & Central India"], "en-IN": ["English", "Across India"],
+  "ta-IN": ["Tamil", "Tamil Nadu & Puducherry"], "bn-IN": ["Bengali", "West Bengal & Tripura"],
+  "mr-IN": ["Marathi", "Maharashtra"], "gu-IN": ["Gujarati", "Gujarat"],
+  "te-IN": ["Telugu", "Andhra Pradesh & Telangana"], "kn-IN": ["Kannada", "Karnataka"],
+  "ml-IN": ["Malayalam", "Kerala & Lakshadweep"], "pa-IN": ["Punjabi", "Punjab"], "od-IN": ["Odia", "Odisha"],
+};
+ 
+const HOME_STATIONS = [
+  ["NWR · UDZ", "Udaipur City (UDZ)"], ["NR · NDLS", "New Delhi (NDLS)"], ["WR · MMCT", "Mumbai Central (MMCT)"],
+  ["SR · MAS", "Chennai Central (MAS)"], ["ER · HWH", "Howrah (HWH)"], ["WCR · BPL", "Bhopal (BPL)"],
+];
+ 
+// Punctuality and GPS are shown only when the live feed is for this train
+function Verification({ num, live }: { num: string; live: LiveBadgeInfo | null }) {
+  const mine = live?.isLive && live.trainNumber === num ? live : null;
+  const delay = mine?.delayMinutes;
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-bold text-emerald-800">
+      <span>✓ Train # Verified</span><span>✓ 416,637 Stops</span>
+      <span className={mine ? "" : "opacity-50"}>{mine ? "✓ Live GPS" : "GPS not checked"}</span>
+      {typeof delay === "number" && (
+        <span className={`rounded px-1.5 py-0.5 ${delay > 0 ? "bg-amber-500 text-amber-950" : "bg-emerald-500 text-emerald-950"}`}>
+          {delay > 0 ? `+${delay}m DELAY` : "ON TIME"}
+        </span>
+      )}
+    </span>
+  );
+}
+ 
 const QUICK = [
   ["Live status", "Where is train 12964 right now?"],
   ["Direct trains", "Udaipur to Delhi tonight"],
@@ -40,7 +72,7 @@ const QUICK = [
   ["தமிழ்", "சென்னையிலிருந்து பெங்களூரு ரயில்கள்"],
   ["हिन्दी", "जयपुर के लिए सुबह की ट्रेन"],
 ];
-
+ 
 const STEPS = [
   ["Listen", "Saaras v4 ASR", "11 Indian languages, auto-detected, with a 25s mobile guard."],
   ["Route and verify", "Local SQLite + Haversine", "8,990 stations, 5,208 trains and 416,637 stops, filtered to the travel corridor."],
@@ -48,7 +80,7 @@ const STEPS = [
   ["Reason and ground", "Sarvam 105B + Sarvam Prism", "Zero hallucinated schedules: answers come from tool results."],
   ["Speak back", "Bulbul v4 Flash TTS", "The top 2–3 trains, read aloud briefly."],
 ];
-
+ 
 interface TrainItem {
   train_number: string; train_name: string; type: string; from_code: string; to_code: string;
   departure: string; arrival: string; dep_day: number; arr_day: number; running_days: string;
@@ -87,12 +119,12 @@ interface ChatMessage {
   connections?: ConnectionItem[]; explore?: ExploreItem[]; ticket?: TicketVerified; audioBase64?: string;
   latency?: LatencyInfo; toolCalls?: ToolCall[];
 }
-
+ 
 // crypto.randomUUID is unavailable on plain-http LAN addresses (phone testing)
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 const hhmm = (t?: string) => t?.slice(0, 5) ?? "--:--";
 const STATUS = { SAFE: "bg-emerald-500 text-emerald-950", TIGHT: "bg-amber-500 text-amber-950", RISKY: "bg-red-500 text-white" };
-
+ 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -108,13 +140,13 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
-
+ 
 const toReply = (d: TurnResponse): ChatMessage => ({
   id: uid(), role: "assistant", text: d.reply_text, lang: d.detected_language || d.language_code,
   trains: d.trains || [], connections: d.connections || [], explore: d.explore_results || [],
   audioBase64: d.audio_base64, latency: d.latency || d.timings, toolCalls: d.tool_calls || [],
 });
-
+ 
 export default function RailVaaniPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -133,7 +165,17 @@ export default function RailVaaniPage() {
   const [wide, setWide] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [tick, setTick] = useState(0);
-
+  const [picker, setPicker] = useState(false);
+  const [search, setSearch] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const [tab, setTab] = useState<"ask" | "quick">("ask");
+  const [alertText, setAlertText] = useState("Train 12964 is running 12 minutes late.");
+  const [target, setTarget] = useState("hi-IN");
+  const [translated, setTranslated] = useState("");
+  const [translating, setTranslating] = useState(false);
+  const [origin, setOrigin] = useState("Udaipur");
+  const [destination, setDestination] = useState("Bhopal");
+ 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -142,12 +184,12 @@ export default function RailVaaniPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const routeRequest = useRef(0);
   const ticketInputRef = useRef<HTMLInputElement | null>(null);
-
+ 
   const loading = stages !== null;
   const busy = loading || recording;
   const lang = LANGS.find((l) => l[0] === language) ?? LANGS[1];
   const started = messages.length > 0 || loading;
-
+ 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -173,7 +215,7 @@ export default function RailVaaniPage() {
       audioRef.current?.pause();
     };
   }, []);
-
+ 
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -185,33 +227,43 @@ export default function RailVaaniPage() {
       // ignore quota errors
     }
   }, [messages, language, selectedTrain, hydrated]);
-
+ 
   useEffect(() => {
     if (started) bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading, started]);
-
+ 
   useEffect(() => {
     setStage(0);
     if (!stages) return;
     const id = setInterval(() => setStage((s) => Math.min(s + 1, stages.length - 1)), 1500);
     return () => clearInterval(id);
   }, [stages]);
-
+ 
   useEffect(() => {
     if (started || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => setTick((t) => t + 1), 5000);
     return () => clearInterval(id);
   }, [started]);
-
+ 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPicker(false);
+      setDrawer(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+ 
   function clearRecordingTimers() {
     if (autoStopTimerRef.current) clearTimeout(autoStopTimerRef.current);
     if (countdownRef.current) clearInterval(countdownRef.current);
     autoStopTimerRef.current = countdownRef.current = null;
     setRecordSeconds(0);
   }
-
+ 
   const history = () => messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
-
+ 
   async function loadTrainRoute(trainNumber: string, fallbackName = "") {
     const request = ++routeRequest.current;
     setSelectedTrain(trainNumber);
@@ -232,20 +284,20 @@ export default function RailVaaniPage() {
       if (request === routeRequest.current) setLoadingRoute(false);
     }
   }
-
+ 
   function showRoute(num: string, name: string) {
-    setLiveInfo(null);
+    setLiveInfo((v) => (v?.trainNumber === num ? v : null));
     setMapOpen(true);
     void loadTrainRoute(num, name);
   }
-
+ 
   function playAudio(b64?: string) {
     if (!b64) return;
     audioRef.current?.pause();
     audioRef.current = new Audio(`data:audio/wav;base64,${b64}`);
     audioRef.current.play().catch(() => {});
   }
-
+ 
   function syncMapFromResponse(data: TurnResponse, query: string) {
     if (data.live_status) {
       setLiveInfo(data.live_status);
@@ -259,7 +311,7 @@ export default function RailVaaniPage() {
     setLiveInfo(null);
     void loadTrainRoute(num, train?.train_name);
   }
-
+ 
   async function sendText(promptText?: string, langOverride?: string) {
     const text = (promptText ?? input).trim();
     if (!text || busy) return;
@@ -286,13 +338,13 @@ export default function RailVaaniPage() {
       setStages(null);
     }
   }
-
+ 
   // Demo tickets that call their REST endpoint directly, without the LLM
-  async function direct(kind: "connecting" | "explore") {
+  async function direct(kind: "connecting" | "explore", from = "Udaipur", to = "Bhopal") {
     if (busy) return;
     const connecting = kind === "connecting";
-    const path = connecting ? "/api/connecting?origin=Udaipur&destination=Bhopal" : "/api/explore?month=12&tier=hidden_gem";
-    const question = connecting ? "Udaipur → Bhopal with a connection" : "Hidden gems by rail in December";
+    const path = connecting ? `/api/connecting?${new URLSearchParams({ origin: from, destination: to })}` : "/api/explore?month=12&tier=hidden_gem";
+    const question = connecting ? `${from} → ${to} with a connection` : "Hidden gems by rail in December";
     setError(null);
     setStages(["Searching 416,637 stops…"]);
     const t0 = performance.now();
@@ -301,7 +353,7 @@ export default function RailVaaniPage() {
       const reply: ChatMessage = {
         id: uid(), role: "assistant",
         text: data.count
-          ? connecting ? `Found ${data.count} connecting options from Udaipur to Bhopal.` : `Found ${data.count} hidden gems for December.`
+          ? connecting ? `Found ${data.count} connecting options from ${from} to ${to}.` : `Found ${data.count} hidden gems for December.`
           : "No matches found. Try asking in your own words below.",
         connections: data.connections || [], explore: data.destinations || [],
         latency: { total_ms: Math.round(performance.now() - t0) },
@@ -315,7 +367,7 @@ export default function RailVaaniPage() {
       setStages(null);
     }
   }
-
+ 
   async function toggleRecording() {
     if (recording) {
       if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
@@ -373,7 +425,7 @@ export default function RailVaaniPage() {
       setError("Microphone unavailable. Allow mic access in your browser, or type your question.");
     }
   }
-
+ 
   async function uploadTicket(file: File) {
     if (busy) return;
     setError(null);
@@ -400,31 +452,22 @@ export default function RailVaaniPage() {
       setStages(null);
     }
   }
-
+ 
   async function tryTranslateDemo() {
     if (busy) return;
     const sample = "Train 12964 Mewar Express is currently on time from Udaipur City to Hazrat Nizamuddin.";
-    const target = language === "en-IN" ? "hi-IN" : language;
+    const code = language === "en-IN" ? "hi-IN" : language;
     setError(null);
     setStages(["Translating live alert with Sarvam Translate…"]);
     const t0 = performance.now();
     try {
-      const data = await api<{ translated_text: string; model: string; cached?: boolean }>("/api/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: sample, source_language_code: "en-IN", target_language_code: target }),
-      });
+      const data = await translate(sample, code);
       setMessages((p) => [
         ...p,
-        { id: uid(), role: "user", text: `Translate (${target}): ${sample}` },
-        {
-          id: uid(),
-          role: "assistant",
-          text: data.translated_text,
-          lang: target,
+        { id: uid(), role: "user", text: `Translate (${code}): ${sample}` },
+        { id: uid(), role: "assistant", text: data.translated_text, lang: code,
           latency: { total_ms: Math.round(performance.now() - t0) },
-          toolCalls: [{ tool: "POST /api/translate", args: { model: data.model, target_language_code: target, cached: data.cached } }],
-        },
+          toolCalls: [{ tool: "POST /api/translate", args: { model: data.model, target_language_code: code, cached: data.cached } }] },
       ]);
     } catch (e) {
       setError(e instanceof Error ? e.message : WAKING);
@@ -432,14 +475,34 @@ export default function RailVaaniPage() {
       setStages(null);
     }
   }
-
+ 
+  function translate(text: string, code: string) {
+    return api<{ translated_text: string; model: string; cached?: boolean }>("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, source_language_code: "en-IN", target_language_code: code }),
+    });
+  }
+ 
+  async function quickTranslate() {
+    if (!alertText.trim() || translating) return;
+    setTranslating(true);
+    try {
+      setTranslated((await translate(alertText.trim(), target)).translated_text);
+    } catch (e) {
+      setTranslated(e instanceof Error ? e.message : WAKING);
+    } finally {
+      setTranslating(false);
+    }
+  }
+ 
   function resetChat() {
     routeRequest.current++;
     audioRef.current?.pause();
     setMessages([]); setRouteStops([]); setRouteLabel(""); setSelectedTrain("");
     setLiveInfo(null); setError(null); setMapOpen(false); setLoadingRoute(false);
   }
-
+ 
   const composer = (
     <div className="w-full">
       {error && <div role="alert" className="mb-2 rounded-lg border border-amber-500/50 bg-[#2a1f06] px-3 py-2 text-sm text-amber-100">{error}</div>}
@@ -494,7 +557,7 @@ export default function RailVaaniPage() {
       </form>
     </div>
   );
-
+ 
   const tickets = [
     { head: "12964 Mewar Express", sub: "Live GPS and delay", tag: "हिन्दी", color: "bg-amber-500", tilt: "-rotate-2",
       go: () => sendText("12964 मेवाड़ एक्सप्रेस अभी कहाँ है और कितनी लेट है?", "hi-IN") },
@@ -503,9 +566,9 @@ export default function RailVaaniPage() {
     { head: "Chennai → Bengaluru", sub: "சென்னை முதல் பெங்களூரு", tag: "தமிழ்", color: "bg-orange-300", tilt: "rotate-1",
       go: () => sendText("சென்னையிலிருந்து பெங்களூரு செல்லும் ரயில்கள் எவை?", "ta-IN") },
   ];
-
+ 
   const latestAssistant = messages.length - 1;
-
+ 
   return (
     <div className="flex h-dvh flex-col overflow-hidden rosette">
       <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;600;700&family=Anek+Devanagari:wght@400;600;700&family=Anek+Tamil:wght@400;600;700&family=Anek+Bangla:wght@400;600;700&family=Anek+Gujarati:wght@400;600;700&family=Anek+Telugu:wght@400;600;700&family=Anek+Kannada:wght@400;600;700&family=Anek+Malayalam:wght@400;600;700&family=Anek+Gurmukhi:wght@400;600;700&family=Anek+Odia:wght@400;600;700&display=swap" />
@@ -523,9 +586,9 @@ export default function RailVaaniPage() {
           title={error === WAKING ? "Server waking up" : "Ready"}
           className={`h-2.5 w-2.5 shrink-0 rounded-full ${error === WAKING ? "bg-amber-500" : "bg-emerald-500 shadow-[0_0_10px_#10b981]"}`}
         />
-        <select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Language" className="rounded-full border border-emerald-500/40 bg-[#061d17] px-3 py-1.5 text-sm">
-          {LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}
-        </select>
+        <button onClick={() => { setSearch(""); setPicker(true); }} aria-label="Choose language and home station" aria-haspopup="dialog" className="min-h-11 shrink-0 rounded-full border border-emerald-500/40 bg-[#061d17] px-3 text-sm">
+          {lang[1]} <ChevronDown className="inline h-3.5 w-3.5" />
+        </button>
         {started && (
           <button onClick={resetChat} disabled={busy} className="btn" aria-label="New journey"><Plus className="h-4 w-4" /><span className="hidden sm:inline">New journey</span></button>
         )}
@@ -535,7 +598,7 @@ export default function RailVaaniPage() {
           </button>
         )}
       </header>
-
+ 
       {!started ? (
         <main className="flex-1 overflow-y-auto">
           <section id="home" className="relative overflow-hidden px-4 pb-14 pt-10 sm:px-10 lg:pt-16">
@@ -646,7 +709,7 @@ export default function RailVaaniPage() {
                       </div>
                     </details>
                   </div>
-
+ 
                   {!!m.trains?.length && (
                     <div className="grid gap-3 sm:grid-cols-2">
                       {m.trains.map((t, i) => (
@@ -661,20 +724,30 @@ export default function RailVaaniPage() {
                               <span><b>{t.from_code}</b> {hhmm(t.departure)}</span>
                               <span><b>{t.to_code}</b> {hhmm(t.arrival)}</span>
                             </span>
+                            <Verification num={t.train_number} live={liveInfo} />
                           </span>
                         </button>
                       ))}
                     </div>
                   )}
-
+ 
                   {m.connections?.map((c, i) => (
                     <article key={`${c.hub_code}-${i}`} className="ticket rounded-lg p-4">
+                      <div className="mb-3 flex items-center gap-1 text-[10px] font-bold">
+                        <span className="shrink-0">Leg 1</span>
+                        <span className="h-1 min-w-2 flex-1 rounded bg-emerald-800" />
+                        <span className={`rounded-full px-2 py-1 text-center ${STATUS[c.transfer_status]}`}>{c.buffer_mins} min · {c.transfer_status}</span>
+                        <span className="h-1 min-w-2 flex-1 rounded bg-emerald-800" />
+                        <span className="shrink-0">Leg 2</span>
+                      </div>
+                      {typeof c.total_air_km === "number" && (
+                        <span className="mb-2 inline-block rounded border border-emerald-900/30 px-2 py-0.5 text-[10px] font-bold">{Math.round(c.total_air_km)} air km</span>
+                      )}
                       {[c.leg1, c.leg2].map((leg, n) => (
                         <div key={n}>
                           {n === 1 && (
                             <div className="tear my-3 flex flex-wrap items-center justify-between gap-2 border-b-2 border-dashed border-b-emerald-950/25 py-2 text-sm">
                               <span>Change at <b>{c.hub_name} ({c.hub_code})</b>, {c.buffer_mins} min</span>
-                              <span className={`rounded px-2 py-0.5 text-xs font-black ${STATUS[c.transfer_status]}`}>{c.transfer_status}</span>
                             </div>
                           )}
                           <p className="text-xs font-bold opacity-70">Leg {n + 1} · {leg.train_number} {leg.type}</p>
@@ -694,7 +767,7 @@ export default function RailVaaniPage() {
                       </div>
                     </article>
                   ))}
-
+ 
                   {m.ticket?.train && (
                     <button onClick={() => showRoute(m.ticket!.train!.train_number, m.ticket!.train!.train_name)} className="block w-full max-w-md rounded-lg text-left">
                       <span className="ticket block rounded-lg px-4 py-3">
@@ -707,10 +780,18 @@ export default function RailVaaniPage() {
                           {m.ticket.journey_date && <span>Date: {m.ticket.journey_date}</span>}
                           {m.ticket.pnr && <span>PNR: {m.ticket.pnr}</span>}
                         </span>
+                        <Verification num={m.ticket.train.train_number} live={liveInfo} />
                       </span>
                     </button>
                   )}
-
+ 
+                  {mi === latestAssistant && liveInfo?.isLive && liveInfo.trainNumber && !m.ticket?.train && !m.trains?.some((t) => t.train_number === liveInfo.trainNumber) && (
+                    <div className="ticket rounded-lg px-4 py-3">
+                      <span className="display block">Live train {liveInfo.trainNumber}</span>
+                      <Verification num={liveInfo.trainNumber} live={liveInfo} />
+                    </div>
+                  )}
+ 
                   {!!m.explore?.length && (
                     <div className="grid gap-3 sm:grid-cols-2">
                       {m.explore.map((d, i) => {
@@ -741,7 +822,7 @@ export default function RailVaaniPage() {
             </div>
             <div className="safe-bottom mx-auto w-full max-w-2xl shrink-0 p-3">{composer}</div>
           </main>
-
+ 
           {(wide || mapOpen) && (
             <aside className="flex w-full min-w-0 flex-col gap-3 border-emerald-500/20 p-3 lg:w-[440px] lg:shrink-0 lg:border-l xl:w-[500px]">
               <div className="flex items-center justify-between gap-2 text-sm">
@@ -756,6 +837,104 @@ export default function RailVaaniPage() {
               </div>
             </aside>
           )}
+        </div>
+      )}
+ 
+      <button
+        onClick={() => (recording ? void toggleRecording() : setDrawer(!drawer))}
+        aria-expanded={drawer}
+        className={`fixed right-3 z-[1100] flex h-12 items-center gap-2 rounded-full px-4 text-sm font-bold shadow-xl shadow-black/50 ${recording ? "bg-red-500 text-white" : "bg-amber-500 text-amber-950"} ${started ? "bottom-36 sm:bottom-24 lg:right-[452px] xl:right-[512px]" : "bottom-4"} ${(drawer || (started && mapOpen && !wide)) && !recording ? "hidden" : ""}`}
+      >
+        {recording ? <><Square className="h-4 w-4" />Stop · {MAX_RECORD_SECONDS - recordSeconds}s</> : <><MessageCircle className="h-4 w-4" /><span className={started ? "sr-only sm:not-sr-only" : ""}>Ask RailVaani</span></>}
+      </button>
+ 
+      {drawer && (
+        <aside aria-label="Ask RailVaani assistant" className="fixed inset-y-0 right-0 z-[1200] flex w-full flex-col border-l border-emerald-500/30 bg-[#041612] shadow-2xl sm:w-[380px]">
+          <div className="safe-top flex items-center gap-2 border-b border-emerald-500/20 p-2">
+            {([["ask", "Ask RailVaani"], ["quick", "Quick Check"]] as const).map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} aria-pressed={tab === id} className={`min-h-11 rounded-lg px-3 text-sm font-bold ${tab === id ? "bg-emerald-500 text-emerald-950" : ""}`}>{label}</button>
+            ))}
+            <button onClick={() => setDrawer(false)} aria-label="Close assistant" className="btn ml-auto"><X className="h-4 w-4" /></button>
+          </div>
+ 
+          {tab === "ask" ? (
+            <>
+              <div className="flex-1 space-y-2 overflow-y-auto p-3 text-sm" aria-live="polite">
+                {!messages.length && <p className="text-emerald-100/60">Ask about a train, a route or a delay.</p>}
+                {messages.slice(-8).map((m) => (
+                  <p key={m.id} className={`w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 ${m.role === "user" ? "ml-auto bg-[#f4f3ee] text-[#06231b]" : "bg-[#0a2a21]"}`}>{m.text}</p>
+                ))}
+                {stages && <p role="status" className="text-emerald-300">{stages[Math.min(stage, stages.length - 1)]}</p>}
+                {error && <p role="alert" className="text-amber-300">{error}</p>}
+                {messages.length > 0 && <button onClick={() => setDrawer(false)} className="btn">See full cards and map</button>}
+              </div>
+              <div className="safe-bottom space-y-2 border-t border-emerald-500/20 p-3">
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn" disabled={busy} onClick={() => void sendText("Where is train 12964 right now?")}>Where is 12964?</button>
+                  <button className="btn" disabled={busy} onClick={() => void direct("connecting")}>UDZ → MDS → BPL</button>
+                  <button className="btn" onClick={() => setLanguage("hi-IN")}>Switch to Hindi</button>
+                </div>
+                <form onSubmit={(e) => { e.preventDefault(); void sendText(); }} className="flex gap-2">
+                  <input value={input} onChange={(e) => setInput(e.target.value)} aria-label="Ask RailVaani" placeholder="Ask a question…" className="min-w-0 flex-1 rounded-xl bg-[#f8fafc] px-3 text-base text-[#06231b]" />
+                  <button type="button" onClick={() => void toggleRecording()} disabled={loading} aria-label={recording ? "Stop recording" : "Speak"} className="btn h-11">{recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}</button>
+                  <button type="submit" disabled={busy || !input.trim()} aria-label="Send" className="btn h-11"><Send className="h-4 w-4" /></button>
+                </form>
+                <p className="text-[11px] text-emerald-100/60">Schedules and delays come from SQLite &amp; RailRadar — never guessed.</p>
+              </div>
+            </>
+          ) : (
+            <div className="safe-bottom flex-1 space-y-6 overflow-y-auto p-4">
+              <section className="space-y-2">
+                <h2 className="display text-xl">Translate Alert</h2>
+                <textarea value={alertText} onChange={(e) => setAlertText(e.target.value)} rows={3} aria-label="English alert" className="w-full rounded-xl bg-[#f8fafc] p-3 text-base text-[#06231b]" />
+                <div className="flex gap-2">
+                  <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Translate to" className="min-w-0 flex-1 rounded-lg border border-emerald-500/40 bg-[#061d17] px-2 py-2 text-sm">
+                    {LANGS.filter((l) => l[0] !== "en-IN").map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}
+                  </select>
+                  <button onClick={() => void quickTranslate()} disabled={translating || !alertText.trim()} className="btn">{translating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Translate"}</button>
+                </div>
+                {translated && <p className="rounded-xl bg-[#0a2a21] p-3 text-sm">{translated}</p>}
+              </section>
+              <form onSubmit={(e) => { e.preventDefault(); if (busy || !origin.trim() || !destination.trim()) return; setDrawer(false); void direct("connecting", origin.trim(), destination.trim()); }} className="space-y-2">
+                <h2 className="display text-xl">Split Route</h2>
+                {([["From", origin, setOrigin], ["To", destination, setDestination]] as const).map(([label, value, set]) => (
+                  <label key={label} className="flex items-center gap-2 text-sm">
+                    <span className="w-10">{label}</span>
+                    <input value={value} onChange={(e) => set(e.target.value)} className="min-w-0 flex-1 rounded-lg bg-[#f8fafc] px-3 py-2 text-base text-[#06231b]" />
+                  </label>
+                ))}
+                <button type="submit" disabled={busy || !origin.trim() || !destination.trim()} className="btn">Find connections</button>
+              </form>
+            </div>
+          )}
+        </aside>
+      )}
+ 
+      {picker && (
+        <div className="fixed inset-0 z-[1300] flex items-end justify-center bg-black/70 sm:items-center sm:p-4" onClick={() => setPicker(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Language and home station" onClick={(e) => e.stopPropagation()} className="safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col gap-3 rounded-t-2xl bg-[#f4f3ee] p-4 text-[#06231b] sm:rounded-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="display text-xl">India (All 11 Languages)</h2>
+              <button onClick={() => setPicker(false)} aria-label="Close" className="grid h-11 w-11 place-items-center"><X className="h-5 w-5" /></button>
+            </div>
+            <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search language or region…" aria-label="Search languages" className="rounded-lg border border-emerald-900/30 bg-white px-3 py-2 text-base" />
+            <ul className="min-h-0 flex-1 overflow-y-auto">
+              {LANGS.filter((l) => `${l[1]} ${REGIONS[l[0]].join(" ")}`.toLowerCase().includes(search.trim().toLowerCase())).map((l) => (
+                <li key={l[0]}>
+                  <button onClick={() => { setLanguage(l[0]); setPicker(false); }} aria-pressed={l[0] === language} className={`flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2.5 text-left ${l[0] === language ? "bg-emerald-500/25" : "hover:bg-emerald-900/10"}`}>
+                    <span className="text-lg font-semibold">{l[1]}</span>
+                    <span className="text-right text-xs opacity-70">{REGIONS[l[0]][1]}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs font-bold">Home station</p>
+            <div className="flex flex-wrap gap-2">
+              {HOME_STATIONS.map(([chip, station]) => (
+                <button key={chip} onClick={() => { setInput(`Trains from ${station} to `); setPicker(false); }} className="min-h-11 rounded-full border border-emerald-900/30 px-3 text-xs font-bold hover:bg-amber-500/30">{chip}</button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
